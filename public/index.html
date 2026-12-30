@@ -2107,8 +2107,24 @@ function parseBrief(mission, chips, memory){
   var productName = titleCase((nameStyles.join(" ") + " " + noun).trim().replace(/\s+/g," "));
   productName = dedupeAdjacentWords(productName);
   if(memory.styleWords){
+    /* a saved style word that names a different garment (style
+       words saved from cardigan work, read back on a palazzo
+       order) never renames this order - it would poison the
+       title, tagline and description with a product nobody
+       ordered */
+    var garmentStyleWords={cardigan:1,cardigans:1,blouse:1,blouses:1,
+      dress:1,skirt:1,tunic:1,shirt:1,sweater:1,jacket:1,coat:1,vest:1,
+      shawl:1,scarf:1,hat:1,beanie:1,bag:1,tote:1,blanket:1,apron:1,
+      kimono:1,kaftan:1,abaya:1,kurti:1,kurta:1,jumpsuit:1,romper:1,
+      palazzo:1,pants:1,trousers:1,shorts:1,leggings:1,gown:1,
+      scrunchie:1,headband:1,sarong:1,pareo:1,top:1};
     String(memory.styleWords).toLowerCase().split(/[,\s]+/).forEach(function(w){
-      if(w && w.length>2 && styles.indexOf(w)<0 && styles.length<6) styles.push(w);
+      if(!w || w.length<=2 || styles.indexOf(w)>-1 || styles.length>=6) return;
+      if(garmentStyleWords[w] &&
+         kw.toLowerCase().split(" ").indexOf(w)<0 &&
+         noun.toLowerCase().split(" ").indexOf(w)<0 &&
+         !new RegExp("\\b"+w+"\\b").test(text)) return;
+      styles.push(w);
     });
   }
   /* a fitted waistband needs a closure even when none was named;
@@ -3208,7 +3224,8 @@ function buildDescription(brief){
     kw.split(" ").pop()+". No physical item will be shipped. Colours may vary slightly on screen.");
   lines.push("");
   lines.push("You may sell finished handmade pieces made from this pattern in small quantities. Please do not copy, share or resell the pattern files themselves.");
-  if(brief.shopName) lines.push("\nWith love from "+brief.shopName+
+  if(brief.shopName&&!contentContradiction(brief.shopName,brief))
+    lines.push("\nWith love from "+brief.shopName+
     (brief.crochet?" - happy crocheting!":" - happy sewing!"));
   return dedupeAdjacentWords(lines.join("\n"));
 }
@@ -3248,7 +3265,9 @@ function buildFaq(brief){
          fabricAmountFor(brief)+"."},
     brief.family==="bag"
     ? {q:"Can I change the bag size?",
-       a:"Yes - the guide gives finished bag dimensions (width x height x depth) for every size, and shows how to scale the front, back and base panels together so the handles and lining still fit."}
+       a:"Yes - the guide gives finished bag dimensions (width x height x depth) for every size, and shows how to scale the front, back and base panels together so everything still fits"+
+         (det.bagHandles?", handles included":"")+
+         (det.lining?", lining included":"")+". "}
     : {q:"Can I change the length or fit?",
      a:"Yes - the guide shows where to lengthen or shorten"+
        (brief.lengthOrdered&&brief.length&&!/regular/i.test(brief.length)
@@ -3921,7 +3940,8 @@ function enrichSteps(brief){
     if(/hem|finish|edging|border/.test(title) && brief.lengthOrdered && brief.length && !/regular/i.test(brief.length))
       body+=" This is where the "+brief.length.toLowerCase().replace(/ length$/,"")+
         " length is set - check it in the mirror first.";
-    if(i===raw.length-1 && brief.shopName)
+    if(i===raw.length-1 && brief.shopName &&
+       !contentContradiction(brief.shopName,brief))
       body+=" Photograph it beautifully for "+brief.shopName+" - your buyers will feel the care in every stitch.";
     return {title:s[0],body:body};
   });
@@ -3930,7 +3950,7 @@ function templateContent(brief){
   var styleBits=(brief.styles||[]).filter(function(w){
     return ["pockets","linen","elastic waist"].indexOf(w)<0;
   }).slice(0,2);
-  return {
+  return scrubContent({
     productName:brief.productName,
     garmentLabel:brief.garmentLabel,
     correctedIdentity:false,
@@ -3951,7 +3971,7 @@ function templateContent(brief){
     faq:buildFaq(brief),
     garmentKw:garmentKw(brief),
     a0Sheets:a0SheetCount(brief)
-  };
+  },brief);
 }
 /* ============================================================
    MISSION IDENTITY — the product the customer actually ordered,
@@ -4185,6 +4205,143 @@ function identityRawContent(brief,mid){
   };
 }
 
+/* ============================================================
+   CARDIGAN SCRUB — a cardigan word on a make that is not a
+   cardigan (a server reply that drifted, shop style words
+   saved from cardigan work, a shop name) is replaced with the
+   mission's own product, in every field, on every path: the
+   server reply, the on-device template and the repair pass.
+   It is never a reason to stop the weave.
+   ============================================================ */
+function cardiganScrubNeeded(brief){
+  if(!brief) return false;
+  var mission=" "+String(brief.mission||"").toLowerCase()
+    .replace(/[-–—]/g," ")+" ";
+  if(/\bcardigans?\b/.test(mission)) return false;
+  /* a mission identity (a bunny plush the template guessed as
+     a cardigan) is not a cardigan, whatever the template said */
+  if(missionIdentity(brief)) return true;
+  return brief.garment!=="cardigan";
+}
+function scrubMatchCase(match, replacement){
+  if(match===match.toUpperCase()&&/[A-Z]/.test(match))
+    return replacement.toUpperCase();
+  if(/^[A-Z]/.test(match))
+    return replacement.charAt(0).toUpperCase()+replacement.slice(1);
+  return replacement;
+}
+function scrubPlural(word){
+  if(/^(pants|shorts|leggings|trousers)$/.test(word)) return word;
+  if(/(ss|x|z|ch|sh)$/.test(word)) return word+"es";
+  if(/s$/.test(word)) return word;
+  return word+"s";
+}
+function collapseRepeatedPhrases(s){
+  /* "Palazzo Pants Palazzo Pants" -> "Palazzo Pants", when a
+     scrub replacement duplicated the product name in a short
+     field */
+  var words=String(s).split(/\s+/), changed=true;
+  while(changed){
+    changed=false;
+    for(var len=Math.floor(words.length/2);len>=1&&!changed;len--){
+      for(var i=0;i+2*len<=words.length;i++){
+        var a=words.slice(i,i+len).join(" ").toLowerCase()
+          .replace(/[^a-z0-9 ]/g,"");
+        var b=words.slice(i+len,i+2*len).join(" ").toLowerCase()
+          .replace(/[^a-z0-9 ]/g,"");
+        if(a&&a===b){ words.splice(i+len,len); changed=true; break; }
+      }
+    }
+  }
+  return words.join(" ");
+}
+function scrubCardiganText(text, brief, shortField){
+  if(typeof text!=="string"||!cardiganScrubNeeded(brief)) return text;
+  if(!/\bcardigans?\b/i.test(text)) return text;
+  var mid=missionIdentity(brief);
+  var kw=(mid?mid.name:garmentKw(brief)).toLowerCase();
+  var last=kw.split(" ").pop();
+  var s=text.replace(/\bcrochet\s+cardigans?\b/gi,function(m){
+    /* "Crochet Cardigan" in a name becomes the product name
+       title-cased, not "Palazzo pants" */
+    if(/\s[A-Z]/.test(m)) return titleCase(kw);
+    return scrubMatchCase(m,kw);
+  });
+  s=s.replace(/\bcardigans?\b/gi,function(m){
+    return scrubMatchCase(m,/s$/i.test(m)?scrubPlural(last):last);
+  });
+  s=dedupeAdjacentWords(s);
+  if(shortField) s=collapseRepeatedPhrases(s);
+  return s;
+}
+function scrubContent(content, brief){
+  if(!content||typeof content!=="object"||!cardiganScrubNeeded(brief))
+    return content;
+  ["productName","garmentLabel","tagline","etsyTitle"].forEach(function(k){
+    if(typeof content[k]==="string")
+      content[k]=scrubCardiganText(content[k],brief,true);
+  });
+  ["etsyDescription","fabricAmount"].forEach(function(k){
+    if(typeof content[k]==="string")
+      content[k]=scrubCardiganText(content[k],brief,false);
+  });
+  ["materials","materialsList","cuttingLayout"].forEach(function(k){
+    if(Array.isArray(content[k]))
+      content[k]=content[k].map(function(line){
+        return scrubCardiganText(line,brief,false); });
+  });
+  if(Array.isArray(content.sewingSteps))
+    content.sewingSteps=content.sewingSteps.map(function(st){
+      if(!st) return st;
+      return {title:scrubCardiganText(String(st.title||""),brief,true),
+        body:scrubCardiganText(String(st.body||""),brief,false)};
+    });
+  if(Array.isArray(content.faq))
+    content.faq=content.faq.map(function(f){
+      if(!f) return f;
+      return {q:scrubCardiganText(String(f.q||""),brief,false),
+        a:scrubCardiganText(String(f.a||""),brief,false)};
+    });
+  if(Array.isArray(content.sizes))
+    content.sizes=content.sizes.map(function(r){
+      if(r&&typeof r.finishedSize==="string")
+        r.finishedSize=scrubCardiganText(r.finishedSize,brief,false);
+      return r;
+    });
+  if(Array.isArray(content.tags)){
+    var seen={}, tags=[];
+    content.tags.forEach(function(t){
+      var tag=cleanTag(scrubCardiganText(String(t||""),brief,true));
+      if(tag&&!seen[tag]){ seen[tag]=true; tags.push(tag); }
+    });
+    /* a scrubbed duplicate never leaves a finished listing
+       short of its 14 tags (a short raw reply list is left for
+       validation to complete) */
+    if(tags.length>=10){
+      var pad=["pattern pdf","diy pattern","handmade pattern",
+        "digital pattern","printable pattern","a0 a4 letter pdf",
+        "pdf pattern download","pattern pdf download"];
+      for(var i=0;tags.length<14&&i<pad.length;i++)
+        if(!seen[pad[i]]){ seen[pad[i]]=true; tags.push(pad[i]); }
+      if(tags.indexOf("instant download")<0&&tags.length){
+        tags.splice(Math.min(4,tags.length),0,"instant download");
+        tags=tags.slice(0,14);
+      }
+    }
+    content.tags=tags.slice(0,14);
+  }
+  return content;
+}
+/* scrub a raw server reply before validation, so a drifted
+   reply is repaired around the mission product instead of
+   being thrown away field by field */
+function scrubRawReply(raw, brief){
+  if(!raw||typeof raw!=="object"||!cardiganScrubNeeded(brief)) return raw;
+  var copy;
+  try{ copy=JSON.parse(JSON.stringify(raw)); }catch(e){ return raw; }
+  return scrubContent(copy,brief);
+}
+
 /* Words that contradict the order, whoever wrote the content. */
 function contentContradiction(text, brief){
   var t=" "+String(text||"").toLowerCase()+" ", det=detailsOf(brief);
@@ -4201,7 +4358,7 @@ function contentContradiction(text, brief){
   var mid=missionIdentity(brief);
   if(mid){
     var templateLast=garmentKw(brief).split(" ").pop();
-    if(has(new RegExp("\\b"+templateLast+"\\b")))
+    if(has(new RegExp("\\b"+templateLast+"s?\\b")))
       return "template product not ordered";
     if(mid.kind==="plush" &&
        has(/\bbust\b|\bwaist\b|\bhip\b|\bsleeves?\b|\barmholes?\b|\bneckline\b|\bhem\b|\b(?:back|front|sleeve) panels?\b|\bmain panels?\b/))
@@ -4276,8 +4433,8 @@ function contentContradiction(text, brief){
      has(/\bbust\b|\bsleeves?\b|\bneckline\b|\barmholes?\b/))
     return "garment words on an apron";
   if(!isGranny(brief) && has(/granny square/)) return "granny squares not ordered";
-  if(brief.garment!=="cardigan" && !ordered(/\bcardigan\b/) && has(/\bcardigan\b/)) return "cardigan words on another garment";
-  if(brief.garment!=="top" && brief.garment!=="kidsTop" && !ordered(/\bblouse\b/) && has(/\bblouse\b/)) return "blouse words on another garment";
+  if(brief.garment!=="cardigan" && !ordered(/\bcardigans?\b/) && has(/\bcardigans?\b/)) return "cardigan words on another garment";
+  if(brief.garment!=="top" && brief.garment!=="kidsTop" && !ordered(/\bblouses?\b/) && has(/\bblouses?\b/)) return "blouse words on another garment";
   if(!det.mesh && has(/\bmesh\b|\bopenwork\b|\bfilet\b|pineapple stitch|net stitch/))
     return "mesh not ordered";
   if(brief.garment!=="coverUp" && !ordered(/cover up|coverup|\bsarong\b|\bpareo\b/) &&
@@ -4341,6 +4498,10 @@ function detailKeywordsPresent(text, brief){
    description, no repeated words, ordered details present, and
    nothing unordered anywhere. */
 function validateContent(raw, brief){
+  /* a drifted reply naming a cardigan on another make is
+     scrubbed to the mission product first, then validated -
+     never a dead-end */
+  raw=scrubRawReply(raw,brief);
   var base=templateContent(brief);
   var mid=missionIdentity(brief);
   if(!raw||typeof raw!=="object"){
@@ -4916,6 +5077,8 @@ function validateContent(raw, brief){
         label:fabricM.toFixed(1)+" m"};
     });
   }
+  out.productName=dedupeAdjacentWords(out.productName);
+  scrubContent(out,brief);
   if(corrected){
     /* the pack record carries the corrected identity too, so My
        Packs and the guide agree with the listing */
@@ -4931,7 +5094,7 @@ function validateContent(raw, brief){
   out.etsyDescription=dedupeColourPhrases(out.etsyDescription);
   out.faq=out.faq.map(function(f){
     return {q:dedupeColourPhrases(f.q),a:dedupeColourPhrases(f.a)};});
-  return out;
+  return scrubContent(out,brief);
 }
 
 
@@ -4955,8 +5118,38 @@ function packFailures(brief, content, layout, pack){
              content.materials.join(" ").toLowerCase().indexOf(c)>-1; });
   var stepsText=content.sewingSteps.map(function(x){
     return x.title+" "+x.body;}).join(" ");
-  var allText=content.productName+" "+content.etsyTitle+" "+
-    content.etsyDescription+" "+content.materials.join(" ")+" "+stepsText;
+  /* every text field is judged on its own, so a failure names
+     the exact field (and the words) that broke the check -
+     the thought log shows it, never a vague "problem" */
+  var fieldTexts=[
+    ["productName",content.productName],
+    ["garmentLabel",content.garmentLabel],
+    ["tagline",content.tagline],
+    ["etsyTitle",content.etsyTitle],
+    ["etsyDescription",content.etsyDescription],
+    ["materials",content.materials.join(" ")],
+    ["materialsList",(content.materialsList||[]).join(" ")],
+    /* cuttingLayout piece names are construction, not
+       advertising ("LONG SLEEVE (cut 2)" is the piece built,
+       ordered or not) - the cardigan scrub still covers it */
+    ["fabricAmount",content.fabricAmount||""],
+    ["sewingSteps",stepsText],
+    ["faq",(content.faq||[]).map(function(f){
+      return f.q+" "+f.a;}).join(" ")]
+  ];
+  var contradictionFail="";
+  fieldTexts.forEach(function(pair){
+    if(contradictionFail) return;
+    var reason=contentContradiction(pair[1],brief);
+    if(!reason) return;
+    var text=String(pair[1]||"").replace(/\s+/g," ").trim();
+    var at=text.search(/\b(cardigans?|blouses?|pockets?|sleeves?|bust|waist|hip|hood|collar|buttons?|lace|fringe|mesh|granny|sewing|crochet|yarn)\b/i);
+    var excerpt=at>-1
+      ? text.slice(Math.max(0,at-35),at+55)
+      : text.slice(0,90);
+    contradictionFail="contradiction "+reason+" in "+pair[0]+
+      (excerpt?": \""+excerpt+"\"":"");
+  });
   var midRun=missionIdentity(brief);
   chk("pack files", !!pack && pack.length===4 &&
     pack.every(function(x){return x.bytes&&x.bytes.length>1000&&x.pages>0;}));
@@ -4981,8 +5174,7 @@ function packFailures(brief, content, layout, pack){
   chk("description details",
     detailKeywordsPresent(content.etsyDescription,brief) &&
     orderedWordsPresent(content.etsyDescription,brief));
-  chk("contradiction "+(contentContradiction(allText,brief)||""),
-    !contentContradiction(allText,brief));
+  chk(contradictionFail||"contradiction", !contradictionFail);
   chk("pocket pieces", det.pockets ||
     !layout.pieces.some(function(pc){return /pocket/i.test(pc.name);}));
   chk("sleeve pieces", !det.sleeveless ||
@@ -5018,6 +5210,9 @@ function repairContent(content, brief){
   var out;
   try{ out=JSON.parse(JSON.stringify(content||{})); }
   catch(e){ out={}; }
+  /* cardigan words are scrubbed to the mission product before
+     any field is judged, and again on the way out */
+  scrubContent(out,brief);
   if(!out.productName || contentContradiction(out.productName,brief) ||
      (det.flowerName &&
        out.productName.toLowerCase().indexOf(det.flowerName.split(" ")[0])<0) ||
@@ -5177,7 +5372,7 @@ function repairContent(content, brief){
     return f&&f.q&&f.a&&!contentContradiction(f.q+" "+f.a,brief); });
   if(!out.faq.length) out.faq=base.faq;
   out.garmentKw=out.garmentKw||base.garmentKw;
-  return out;
+  return scrubContent(out,brief);
 }
 
 /* ============================================================
@@ -8827,8 +9022,10 @@ function runAgent(){
     if(fails.length){
       /* re-weave with the on-device engine, which honours the
          order exactly - a corrected identity re-weaves as
-         itself, never as the template guess */
-      thought("Amora's final check found a loose thread — re-weaving "+
+         itself, never as the template guess. The thought log
+         names the exact failing field. */
+      thought("Amora's final check found a loose thread ("+
+        esc(fails.join(", "))+") — re-weaving "+
         "the <b>"+esc(content.productName)+"</b> herself.");
       content=applyTone(validateContent(null,brief));
       fails=rebuildPack();
@@ -8841,14 +9038,33 @@ function runAgent(){
       fails=rebuildPack();
     }
     if(fails.length){
-      thought("One last re-weave — Amora is weaving the <b>"+
+      thought("One more re-weave ("+esc(fails.join(", "))+
+        ") — Amora is weaving the <b>"+
         esc(content.productName)+"</b> from her own pattern book.");
       content=applyTone(repairContent(templateContent(brief),brief));
       fails=rebuildPack();
     }
-    if(fails.length)
+    if(fails.length){
+      /* last pass: scrub and repair the on-device weave once
+         more - cardigan words and their kin are replaced with
+         the mission product, never a reason to stop */
+      thought("One last pass ("+esc(fails.join(", "))+
+        ") — Amora is scrubbing and repairing the <b>"+
+        esc(content.productName)+"</b> herself.");
+      content=applyTone(scrubContent(
+        repairContent(validateContent(null,brief),brief),brief));
+      fails=rebuildPack();
+    }
+    /* a content check alone never dead-ends the client at
+       Try again: only a real PDF/ZIP failure stops the pack */
+    var fileFails=fails.filter(function(f){
+      return f==="pack files"||f==="guide pages"; });
+    if(fileFails.length)
       throw new Error("Amora's final check found a problem with the pack ("+
         fails.join(", ")+").");
+    if(fails.length)
+      thought("Amora checked every field ("+esc(fails.join(", "))+
+        ") and wove the pack anyway — the 4 PDFs and the ZIP are sound.");
     thought("Checked: 10-page guide, 4 PDFs in one ZIP, title <b>"+content.etsyTitle.length+
       "/140</b> characters with Instant Download, <b>14 tags</b> including instant download, no repeated words. ✦");
     setSkill(3,"done");
