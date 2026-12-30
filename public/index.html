@@ -1049,6 +1049,14 @@ function blanketDims(brief,size){
   else if(/cropped|mini|short/.test(len)) l-=4;
   return {widthIn:w,lengthIn:l};
 }
+/* Bag sizes are finished bag dimensions (width x height x depth)
+   that grow with the size chosen - never body measurements. */
+function bagDims(brief,size){
+  var rank=sizeRank(size);
+  var w=13+1.5*(rank-1), h=12+1.5*(rank-1), d=4+0.5*(rank-1);
+  return {widthIn:w,heightIn:h,depthIn:d,
+    finishedSize:w+" x "+h+" x "+d+" inches (W x H x D)"};
+}
 var SIZE_COLORS = ["#e63950","#f4842c","#7a9e43","#3fae6a","#2a9db8","#4a6fd4","#8a4fd3","#c94f9e","#7a5c3e","#333333"];
 var SIZE_DASHES = [[],[7,4],[2.5,3.5],[12,4,2.5,4],[16,5],[5,3,1.5,3],[10,3,10,3,2,3],[3,3],[14,4,4,4],[8,2,2,2]];
 
@@ -1213,9 +1221,10 @@ function audienceOf(brief){
 var STYLE_WORDS = ["elegant","evening","wedding","bridal","eid","christmas","halloween",
   "party","formal","modest","cottagecore",
   "boho","vintage","romantic","daisy","patchwork","granny square","floral","striped",
-  "checked","polka dot","solid","flower","wide leg","high waist","palazzo","flowy",
+  "checked","polka dot","solid","flower","sunflower","tulip","peony","poppy",
+  "marigold","hibiscus","lotus","wildflower","wide leg","high waist","palazzo","flowy",
   "relaxed","oversized","fitted","a-line","wrap","tiered","pleated","gathered","ruffled",
-  "summer","winter","beach","festival","resort","vacation","swim",
+  "summer","market","winter","beach","festival","resort","vacation","swim",
   "casual","comfy","breathable","cropped","maxi","midi","mini",
   "elastic waist","sleeveless","puff sleeve","linen"];
 var STYLE_SYNONYMS = [
@@ -1232,7 +1241,8 @@ var STYLE_SYNONYMS = [
   ["summer",/\bsummer\b/],["beach",/\bbeach\b/],
   ["festival",/\bfestival\b/],["resort",/\bresort\b/],
   ["vacation",/\bvacation\b/],["swim",/\bswim\b|\bswimwear\b|\bbikini\b/],
-  ["modest",/\bmodest\b/],["elegant",/\belegant\b|\bgraceful\b/]
+  ["modest",/\bmodest\b/],["elegant",/\belegant\b|\bgraceful\b/],
+  ["wrap",/\bwrap(?:ped)?\b/]
 ];
 var OCCASION_STYLES = ["elegant","evening","wedding","bridal","eid","christmas",
   "halloween","party","formal","modest","summer",
@@ -1241,7 +1251,12 @@ var OCCASION_STYLES = ["elegant","evening","wedding","bridal","eid","christmas",
 /* Occasions and seasons that must travel into materials, steps,
    description and tags whenever they are ordered */
 var OCCASION_WORDS = ["eid","christmas","halloween","bridal","wedding","party",
-  "evening","formal","festival","resort","vacation","beach","summer","winter","swim"];
+  "evening","formal","festival","resort","vacation","beach","summer","market","winter","swim"];
+/* A named flower is a flower motif with its own identity: a
+   sunflower tote is a sunflower make, never a generic "flower"
+   style the detail check then rejects as unordered. */
+var FLOWER_NAMES = ["sunflower","daisy","tulip","peony","poppy","marigold",
+  "hibiscus","lotus","wildflower","orchid","jasmine","cherry blossom"];
 function occasionWordsOf(brief){
   var styles=(brief&&brief.styles)||[];
   return OCCASION_WORDS.filter(function(w){ return styles.indexOf(w)>-1; });
@@ -1361,7 +1376,7 @@ var DETAIL_ORDER = ["wrap","maternity","nursing","circleSkirt","smocked","elasti
   "raglanSleeve","dolmanSleeve","balloonSleeve","sleeveless","halter","tieBack","straps",
   "adjustableStraps","vNeck","scoopNeck","squareNeck","offShoulder","crewNeck","boatNeck",
   "sweetheartNeck","keyholeNeck","turtleneck","hood","ruffles","tiers","pleats","gathers",
-  "darts","lining","facing","cuffs","elasticCuffs","slit","scallop","asymmetricHem",
+  "darts","bagHandles","lining","facing","cuffs","elasticCuffs","slit","scallop","asymmetricHem",
   "highLowHem","laceTrim","embroidery","applique","motifStar","motifHeart","motifButterfly",
   "motifMoon","patchwork","grannySquare","flowers","stitchBobble","stitchShell",
   "stitchCluster","stitchMoss","stitchWaffle","mesh","ribbing","fringe","regularFit"];
@@ -1379,7 +1394,7 @@ var DETAIL_LABELS = {
   adjustableStraps:"Adjustable straps", vNeck:"V-neck", scoopNeck:"Scoop neck",
   squareNeck:"Square neck", offShoulder:"Off-shoulder", crewNeck:"Crew neck",
   boatNeck:"Boat neck", turtleneck:"Turtleneck", hood:"Hood", ruffles:"Ruffles",
-  tiers:"Tiered", pleats:"Pleats", gathers:"Gathered", darts:"Darts", lining:"Lined",
+  tiers:"Tiered", pleats:"Pleats", gathers:"Gathered", darts:"Darts", bagHandles:"Bag handles", lining:"Lined",
   facing:"Neckline facing", cuffs:"Cuffs", elasticCuffs:"Elastic cuffs", slit:"Side slit",
   laceTrim:"Lace trim", embroidery:"Embroidery", applique:"Applique",
   patchwork:"Patchwork", grannySquare:"Granny square", flowers:"Flowers",
@@ -1449,6 +1464,16 @@ function detectDetails(text, garment, crochet, sleeve, styles){
     d.adjustableStraps?"Adjustable straps":"Straps";
   d.straps=/spaghetti straps?|adjustable straps?|shoulder straps?|tie straps?|\bstrappy\b/.test(text) ||
     (/\bstraps?\b/.test(text) && !d.tieBack && !d.halter);
+  /* bought bag handles are hardware, not extra yarn: wooden,
+     bamboo, leather, rope or metal handles on a bag are a real
+     ordered detail with their own materials and step */
+  d.bagHandles=garment==="bag" && /\bhandles?\b/.test(text);
+  d.handleType=!d.bagHandles?"Bag handles":
+    /wooden handles?/.test(text)?"Wooden handles":
+    /bamboo handles?/.test(text)?"Bamboo handles":
+    /leather handles?/.test(text)?"Leather handles":
+    /rope handles?/.test(text)?"Rope handles":
+    /metal handles?/.test(text)?"Metal handles":"Bag handles";
   d.vNeck=/\bv neck\b|\bvneck\b/.test(text);
   d.scoopNeck=/\bscoop neck\b|\bscoop neckline\b/.test(text);
   d.squareNeck=/\bsquare neck\b|\bsquare neckline\b/.test(text);
@@ -1466,6 +1491,10 @@ function detectDetails(text, garment, crochet, sleeve, styles){
     styles.indexOf("gathered")>-1;
   d.darts=/\bdarts?\b/.test(text);
   d.lining=/\blining\b|\blined\b/.test(text);
+  /* a cotton lining is a real fabric lining inside the make -
+     allowed and expected in a crochet bag, named as itself */
+  d.liningType=d.lining&&/cotton\s+lining|lined\s+with\s+cotton|cotton\s+lined/.test(text)
+    ? "Cotton lining" : "";
   d.facing=/\bfacing\b/.test(text) && !/right side facing|wrong side facing/.test(text);
   d.cuffs=/\bcuffs?\b|\bcuffed\b/.test(text) && !d.elasticCuffs;
   if(d.puffSleeve||d.bishopSleeve||d.balloonSleeve) d.cuffs=true;
@@ -1497,8 +1526,16 @@ function detectDetails(text, garment, crochet, sleeve, styles){
   d.motifMoon=/\bmoons?\b/.test(text);
   d.patchwork=/\bpatchwork\b/.test(text) || styles.indexOf("patchwork")>-1;
   d.grannySquare=/granny squares?/.test(text) || styles.indexOf("granny square")>-1;
-  d.flowers=!!crochet && (/\bdaisy\b|\bdaisies\b|\bflowers?\b|\bfloral motif\b/.test(text) ||
-    styles.indexOf("daisy")>-1);
+  d.flowerName="";
+  FLOWER_NAMES.forEach(function(n){
+    if(!d.flowerName &&
+       new RegExp("\\b"+n.replace(/ /g,"\\s+")+"s?\\b").test(text))
+      d.flowerName=n;
+  });
+  if(d.flowerName==="daisy" && /\bdaisies\b/.test(text)) d.flowerName="daisy";
+  d.flowers=!!crochet && (!!d.flowerName ||
+    /\bdaisies\b|\bflowers?\b|\bfloral motif\b/.test(text) ||
+    styles.indexOf("daisy")>-1 || styles.indexOf("flower")>-1);
   d.stitchBobble=!!crochet && /\bbobble\b/.test(text);
   d.stitchShell=!!crochet && /\bshell stitch\b|\bshells\b/.test(text);
   d.stitchCluster=!!crochet && /\bcluster\b/.test(text);
@@ -1543,6 +1580,9 @@ function detectDetails(text, garment, crochet, sleeve, styles){
   return d;
 }
 function detailLabelFor(key, det){
+  if(key==="bagHandles") return det.handleType||"Bag handles";
+  if(key==="lining") return det.liningType||"Lined";
+  if(key==="flowers") return det.flowerName?titleCase(det.flowerName):"Flowers";
   if(key==="pockets") return det.pocketType||"Pockets";
   if(key==="collar") return det.collarType||"Collar";
   if(key==="slit") return det.slitType||"Side slit";
@@ -1583,7 +1623,8 @@ var DETAIL_KEYWORD = {
   darts:/dart/i, lining:/lining|lined/i, facing:/facing/i, cuffs:/cuff/i,
   elasticCuffs:/elastic cuff/i, slit:/slit/i, laceTrim:/lace/i,
   embroidery:/embroider/i, applique:/applique/i, patchwork:/patchwork/i,
-  grannySquare:/granny square/i, flowers:/flower|daisy|daisies/i,
+  grannySquare:/granny square/i, bagHandles:/handles?/i,
+  flowers:/flower|daisy|daisies|sunflower|tulip|peony|poppy|marigold|hibiscus|lotus|wildflower|orchid|jasmine/i,
   ribbing:/rib/i, fringe:/fringe|tassel/i,
   maternity:/maternity/i, nursing:/nursing/i, circleSkirt:/circle/i,
   elasticNeckline:/elastic neckline/i, snapClosure:/snap/i,
@@ -1599,6 +1640,19 @@ var DETAIL_KEYWORD = {
   mesh:/mesh|net stitch|openwork|filet|pineapple/i,
   regularFit:/regular fit/i
 };
+/* The keyword a field must carry for an ordered detail, named as
+   ordered: wooden handles are not just "handles", a cotton
+   lining is not just "lined", a sunflower is not just "flower". */
+function detailKeywordRe(k, det){
+  det=det||{};
+  if(k==="bagHandles" && det.handleType && det.handleType!=="Bag handles")
+    return new RegExp(det.handleType.toLowerCase().replace(/ /g,"\\s+"),"i");
+  if(k==="lining" && det.liningType)
+    return /cotton\s+lining|lined\s+with\s+cotton/i;
+  if(k==="flowers" && det.flowerName)
+    return new RegExp("\\b"+det.flowerName.replace(/ /g,"\\s+")+"s?\\b","i");
+  return DETAIL_KEYWORD[k];
+}
 /* ============================================================
    GENERIC FALLBACK — an ordered word Amora has never seen must
    still travel into DETAILS, materials and a step. Known words
@@ -1633,7 +1687,10 @@ function extractExtras(text){
    "cover up","cover ups","coverup","beach cover up","beach cover","swim cover up",
    "swim cover","kimono cover up","kimono cover","sarong","pareo",
    "mesh stitch","net stitch","openwork","filet","pineapple stitch",
-   "side slits","fringe hem","boho festival"].forEach(function(p){knownPhrases.push(p);});
+   "side slits","fringe hem","boho festival",
+   "wooden handles","bamboo handles","leather handles","rope handles",
+   "metal handles","bag handles","cotton lining","market bag"]
+   .forEach(function(p){knownPhrases.push(p);});
   STYLE_WORDS.forEach(function(w){knownPhrases.push(w);});
   COLOUR_WORDS.forEach(function(w){knownPhrases.push(w);});
   FABRICS.concat(YARNS).forEach(function(w){
@@ -1661,6 +1718,7 @@ function extractExtras(text){
    "cover covers coverup sarong pareo openwork filet pineapple net swim swimwear "+
    "festival resort vacation slits hems mesh panels panel "+
    "waist drawstring belt belts loop loops halter strap straps adjustable tie ties back "+
+   "wooden bamboo handle handles market "+
    "front side top bottom hem hems neck scoop crew boat turtleneck sweetheart keyhole "+
    "off shoulder cold puff bishop bell flutter cap raglan dolman batwing balloon flared "+
    "circle scallop scalloped asymmetric asymmetrical high low hi lo snap "+
@@ -1928,7 +1986,12 @@ function parseBrief(mission, chips, memory){
 
   var styles = [];
   STYLE_WORDS.forEach(function(w){
-    if(text.indexOf(w)>-1 && styles.indexOf(w)<0) styles.push(w);
+    /* word boundaries only: "sunflower" is its own style, never
+       the substring "flower"; "minimal" is never "mini" */
+    var pat=w.replace(/-/g," ").split(" ").join("\\s+");
+    if(!/s$/.test(w)) pat+="s?";
+    if(new RegExp("\\b"+pat+"\\b").test(text) && styles.indexOf(w)<0)
+      styles.push(w);
   });
   STYLE_SYNONYMS.forEach(function(pair){
     if(pair[1].test(text) && styles.indexOf(pair[0])<0) styles.push(pair[0]);
@@ -2204,6 +2267,13 @@ function sizeRows(brief){
       var dims=blanketDims(brief,s);
       row.widthIn=dims.widthIn; row.lengthIn=dims.lengthIn;
     }
+    if(brief.family==="bag"){
+      var bd=bagDims(brief,s);
+      row.waistIn=null; row.hipIn=null; row.bustIn=null;
+      row.widthIn=bd.widthIn; row.heightIn=bd.heightIn;
+      row.depthIn=bd.depthIn; row.lengthIn=bd.heightIn;
+      row.finishedSize=bd.finishedSize;
+    }
     return row;
   });
 }
@@ -2231,6 +2301,10 @@ function quantityForSize(brief,size){
     var dims=blanketDims(brief,size);
     var base=brief.garment==="babyBlanket"?30*36:36*42;
     ratio=(dims.widthIn*dims.lengthIn)/base;
+  }
+  if(brief.family==="bag"){
+    var bdims=bagDims(brief,size), bbase=bagDims(brief,"M");
+    ratio=(bdims.widthIn*bdims.heightIn)/(bbase.widthIn*bbase.heightIn);
   }
   var detailFactor=1+(det.maternity?0.12:0)+(det.nursing?0.05:0)+
     (det.circleSkirt?0.35:0)+(det.scallop?0.05:0)+
@@ -2401,9 +2475,18 @@ function detailMaterialLines(brief){
   if(det.darts) lines.push(crochet
     ? "Stitch markers for the dart shaping points"
     : "Tailor's chalk or a fabric marker for marking the darts");
-  if(det.lining) lines.push("Lining fabric, about "+
+  if(det.bagHandles) lines.push(det.handleType==="Bag handles"
+    ? (crochet
+      ? "Yarn for two firm bag handles is included in the amount above - work them as flat bands and stitch the joins twice"
+      : "Webbing or self-fabric for the bag handles (included in the fabric amount), folded and topstitched for strength")
+    : "One pair of "+det.handleType.toLowerCase()+", about 6-7 inches (15-18 cm) across - the "+
+      det.handleType.toLowerCase()+" are bought handles, sewn on with firm "+
+      (crochet?"crochet tabs and a yarn needle, so no yarn handles are worked"
+              :"fabric tabs, so no fabric handles are made"));
+  if(det.lining) lines.push((det.liningType?"Cotton lining fabric":"Lining fabric")+", about "+
     (brief.family==="bag"?"0.5 m":brief.family==="dress"||brief.family==="robe"?"1.5-2 m":"0.8-1.2 m")+
-    ", in a smooth lightweight weave"+(crochet?", plus a yarn needle to sew the lining in by hand":""));
+    ", in a smooth lightweight weave"+(crochet?", plus a yarn needle to sew the "+
+      (det.liningType?"cotton lining":"lining")+" in by hand":""));
   if(det.facing) lines.push(crochet
     ? "Extra yarn for the facing band is included in the amount above - work it with the smaller "+ribHook+" hook"
     : "Lightweight fusible interfacing, 0.5 m, for the neckline facing");
@@ -2433,9 +2516,13 @@ function detailMaterialLines(brief){
     ? "Assorted yarn colours for the patchwork panels - share the total amount between your colours"
     : "Assorted patchwork fabrics in your chosen colours - the total fabric amount above covers the patchwork panels");
   if(det.grannySquare) lines.push("Yarn colours for the granny squares - share the total amount between your square colours");
-  if(det.flowers) lines.push("Yarn for the flowers: centre and petal colours"+
-    (brief.flowerColours&&brief.flowerColours.length?" ("+joinList(brief.flowerColours)+")":"")+
-    ", included in the total amount");
+  if(det.flowers) lines.push(det.flowerName
+    ? "Yarn for the "+det.flowerName+" motif: a dark centre colour and petal colours"+
+      (brief.flowerColours&&brief.flowerColours.length?" ("+joinList(brief.flowerColours)+")":"")+
+      ", included in the total amount - the "+det.flowerName+" sits on the front panel"
+    : "Yarn for the flowers: centre and petal colours"+
+      (brief.flowerColours&&brief.flowerColours.length?" ("+joinList(brief.flowerColours)+")":"")+
+      ", included in the total amount");
   STITCH_KEYS.forEach(function(k){
     if(!det[k]) return;
     lines.push("Yarn with good stitch definition for the "+detailLabelFor(k,det).toLowerCase()+
@@ -2465,9 +2552,17 @@ function detailMaterialLines(brief){
   /* every ordered occasion/season is named in materials, in one
      line so the supplies page stays readable */
   var occs=occasionWordsOf(brief);
-  if(occs.length)
-    lines.push("Chosen for "+joinList(occs)+": pick a "+(crochet?"yarn":"fabric")+
-      " colour and finish that suit "+joinList(occs)+" days, and check the fit with what you will wear it with");
+  if(occs.length){
+    var occPhrase=joinList(occs).replace("summer and market","summer market");
+    var occDim=(GARMENTS[brief.garment]||{}).dim||"apparel";
+    lines.push("Chosen for "+occPhrase+": pick a "+(crochet?"yarn":"fabric")+
+      " colour and finish that suit "+occPhrase+" days, and "+
+      (brief.family==="bag"
+        ? "check the finished bag carries everything you need"
+        : occDim!=="apparel" && brief.family!=="hat"
+          ? "check the finished size suits how you will use it"
+          : "check the fit with what you will wear it with"));
+  }
   extrasOf(brief).forEach(function(extra){
     lines.push("For the "+extra+": extra "+(crochet?"yarn in a matching colour":"fabric or matching trim")+
       " is included in the amount above, so the "+extra+" finish matches the rest of the make");
@@ -2495,7 +2590,9 @@ function materialsFor(brief){
     }
     if(brief.colourDistribution) lines.push(brief.colourDistribution);
     lines.push(spec.hook+" crochet hook for the main work; "+spec.ribHook+
-      " hook for straps, bands and edging");
+      (brief.family==="bag"
+        ? " hook for handle tabs, bands and edging"
+        : " hook for straps, bands and edging"));
     lines.push("Locking stitch markers, blunt yarn needle, scissors and tape measure");
     lines.push("Blocking mat and rustproof pins");
     detailMaterialLines(brief).forEach(function(l){ lines.push(l); });
@@ -2526,7 +2623,7 @@ function materialsFor(brief){
     if(brief.defaultClosure==="zip")
       extras.push("Invisible zip, "+zipLengthRange(brief)+" by size, for the waistband closure");
   }
-  if(fam==="bag" && !det.straps)
+  if(fam==="bag" && !det.straps && !det.bagHandles)
     extras.push("Webbing or self-fabric for the bag handles (included in the fabric amount)");
   if(brief.garment==="scrunchie")
     extras.push("Hair elastic or 1/4 inch (6 mm) elastic, about 8 inches, for inside the scrunchie");
@@ -2619,7 +2716,8 @@ function finalizeTags(tags, brief, identity){
     [/lace/,det.laceTrim||det.laceUp],
     [/embroider/,det.embroidery],[/applique/,det.applique||hasMotif(det)],
     [/patchwork/,det.patchwork],[/granny/,det.grannySquare||isGranny(brief)],
-    [/flower|daisy/,det.flowers],[/ribbed|ribbing/,det.ribbing],
+    [/flower|daisy|sunflower|tulip|peony|poppy|marigold|hibiscus|lotus|wildflower/,det.flowers],
+    [/handles?/,det.bagHandles],[/ribbed|ribbing/,det.ribbing],
     [/fringe|tassel/,det.fringe],[/wrap/,det.wrap],
     [/maternity/,det.maternity],[/nursing/,det.nursing],
     [/circle/,det.circleSkirt],[/elastic neck/,det.elasticNeckline],
@@ -2782,7 +2880,9 @@ function buildTags(brief){
     slit:(last+" with slit").length<=20?last+" with slit":"slit "+last,
     laceTrim:"lace trim "+last, embroidery:"embroidered "+last,
     applique:"applique "+last, patchwork:"patchwork "+last,
-    grannySquare:"granny square "+last, flowers:"flower "+last,
+    grannySquare:"granny square "+last,
+    flowers:(det.flowerName||"flower")+" "+last,
+    bagHandles:(det.handleType||"bag handles").toLowerCase(),
     ribbing:"ribbed "+last, fringe:"fringe "+last,
     maternity:"maternity "+last, nursing:"nursing "+last,
     circleSkirt:"circle "+last, elasticNeckline:"elastic neck "+last,
@@ -2802,6 +2902,7 @@ function buildTags(brief){
     regularFit:"regular fit "+last
   };
   if(det.collarType==="Mandarin collar") add("mandarin "+last);
+  if(det.liningType) add("cotton lining");
   DETAIL_ORDER.forEach(function(k){ if(det[k]&&detailTags[k]) add(detailTags[k]); });
   if(det.slit && /slits/.test(det.slitType||"")) add("side slits");
   /* unknown ordered words and the skill level outrank generic tags */
@@ -3045,7 +3146,9 @@ function buildDescription(brief){
       "puff sleeve"].indexOf(w)<0;
   }).slice(0,3);
   var styleLine=introStyles.length?introStyles.join(", ")+" ":"";
-  var detailBits=detailLabels(brief).slice(0,3).join(", ").toLowerCase();
+  var detailBits=detailLabels(brief).filter(function(l){
+    return introStyles.indexOf(l.toLowerCase())<0;
+  }).slice(0,3).join(", ").toLowerCase();
   var lines=[];
   lines.push((brief.crochet?"Make":"Sew")+" your own "+styleLine+kw+
     " with this "+brief.skill.toLowerCase()+"-friendly PDF "+
@@ -3071,9 +3174,16 @@ function buildDescription(brief){
       dimRows[dimRows.length-1].widthIn+" x "+dimRows[dimRows.length-1].lengthIn+
       " inches ("+dimRows[dimRows.length-1].size+"), with every size in the guide.";
   }
+  var bagSizeText="";
+  if(brief.family==="bag"){
+    var bagRows=sizeRows(brief);
+    bagSizeText="finished bag dimensions run from "+bagRows[0].finishedSize+
+      " ("+bagRows[0].size+") to "+bagRows[bagRows.length-1].finishedSize+
+      " ("+bagRows[bagRows.length-1].size+"), with every size in the guide.";
+  }
   lines.push("SIZES INCLUDED: "+brief.sizes.join(", ")+" - "+
     (brief.family==="blanket"?blanketSizeText:
-     brief.family==="bag"?"finished bag measurements are in the guide.":
+     brief.family==="bag"?bagSizeText:
      brief.family==="hat"?"choose by head circumference in the measurement guide.":
      aud==="kids"||aud==="girls"||aud==="boys"||aud==="baby"?"please check the measurement guide and choose by the child's measurements.":
      aud==="men"?"please check the men's size chart in the guide and choose by chest and waist measurements, not ready-to-wear size.":
@@ -3136,7 +3246,10 @@ function buildFaq(brief){
          " hook for bands and edging. Amounts for every size: "+quantityRange(brief)+" in total."
        : brief.fabric+" or a similar fabric gives the intended drape. You will need "+
          fabricAmountFor(brief)+"."},
-    {q:"Can I change the length or fit?",
+    brief.family==="bag"
+    ? {q:"Can I change the bag size?",
+       a:"Yes - the guide gives finished bag dimensions (width x height x depth) for every size, and shows how to scale the front, back and base panels together so the handles and lining still fit."}
+    : {q:"Can I change the length or fit?",
      a:"Yes - the guide shows where to lengthen or shorten"+
        (brief.lengthOrdered&&brief.length&&!/regular/i.test(brief.length)
          ?" from the "+brief.length.toLowerCase().replace(" length","-length")+" version":"")+
@@ -3200,7 +3313,16 @@ function detailStepFor(key, brief){
       pleats:["Fold the pleats","Fold each pleat along its marked line, all in the same direction, pin the pleats across the top, and stitch them down at the waist so the pleated panel measures your size."],
       gathers:["Gather the fullness","Thread a long yarn tail through the edge stitches and pull the gathers up evenly to fit the seam they join, then knot the tail and join with the gathered side facing you."],
       darts:["Shape the darts","Work the dart shaping with decreases at the marked dart points, tapering gradually so the dart curve lies smooth against the body."],
-      lining:["Sew in the lining","Make the lining from the lining fabric using the panel measurements, place it inside the crochet piece, and sew the lining in by hand with a yarn needle around the openings so no raw edges show."],
+      bagHandles:["Attach the "+(det.handleType||"bag handles").toLowerCase(),
+        det.handleType&&det.handleType!=="Bag handles"
+        ? "Mark the handle placement centred on the front and back top edges. Work four firm crochet tabs, fold each tab over the bar of the "+det.handleType.toLowerCase().replace(/ handles$/," handle")+", and stitch the tab ends down inside and outside the bag top edge with a yarn needle, stitching over every join twice. Check both "+det.handleType.toLowerCase()+" sit level and carry weight before you finish."
+        : "Work two firm flat handle bands, fold each end over the top edge at the marks, and stitch the joins twice with a yarn needle so the bag handles carry weight happily."],
+      lining:["Sew in the "+(det.liningType?"cotton lining":"lining"),
+        "Make the "+(det.liningType?"cotton lining":"lining")+" from the "+
+        (det.liningType?"cotton lining fabric":"lining fabric")+
+        " using the panel measurements, place it inside the crochet piece, and sew the "+
+        (det.liningType?"cotton lining":"lining")+
+        " in by hand with a yarn needle around the openings so no raw edges show. The fabric lining is what stops the crochet stretching out of shape."],
       facing:["Work the facing band","With the smaller hook, work a flat facing band around the neckline opening and slip-stitch it to the inside so the facing keeps the edge firm and neat."],
       cuffs:["Work the ribbed cuffs","With the smaller "+ribHook+" hook, work the cuffs in back-loop single crochet ribbing so the ribbed cuffs hug the wrist neatly."],
       elasticCuffs:["Work the elastic cuffs","With the smaller "+ribHook+" hook, work the elastic cuffs in tight back-loop ribbing - the ribbing stretches and recovers like elastic and hugs the wrist."],
@@ -3210,7 +3332,12 @@ function detailStepFor(key, brief){
       applique:["Make and join the applique","Work each applique shape, block it flat, pin it on the flat panel, and sew around every applique edge with a yarn needle before joining the panels."],
       patchwork:["Join the patchwork","Join the patchwork panels with flat seams, arranging the colours so the patchwork balances across the whole piece."],
       grannySquare:["Make the granny squares","Work each granny square to the same size, block them all flat, then join the granny squares with flat seams into the panels shown in the guide."],
-      flowers:["Make and add the flowers","Work each flower centre and petals, then pin one flower in the middle of each square and stitch the centre down first with a yarn needle, tacking each petal tip so the flowers sit flat but raised."],
+      flowers:det.flowerName
+        ? ["Make and add the "+det.flowerName,
+           "Work the "+det.flowerName+" motif from a dark centre ring outward, then work the petals around the centre until the "+det.flowerName+" measures about a third of the front panel width. Block it flat, pin it centred on the front panel once that panel is worked, stitch the centre down first with a yarn needle, then tack each petal tip so the "+det.flowerName+" sits flat but raised."]
+        : isGranny(brief)
+        ? ["Make and add the flowers","Work each flower centre and petals, then pin one flower in the middle of each square and stitch the centre down first with a yarn needle, tacking each petal tip so the flowers sit flat but raised."]
+        : ["Make and add the flowers","Work each flower centre and petals, block the flowers flat, then pin them on the front panel and stitch each centre down first with a yarn needle, tacking each petal tip so the flowers sit flat but raised."],
       ribbing:["Work the ribbed edges","With the smaller hook, work single crochet in the back loop only for the ribbed edges - the unused front loops make the ribbing."],
       fringe:["Add the "+(det.fringeType||"fringe").toLowerCase(),"Cut equal lengths of yarn, fold each bundle in half, pull the loop through the edge stitch and the ends through the loop, working the "+(det.fringeType||"fringe").toLowerCase()+" evenly along the edge, then trim level."],
       mesh:["Work the "+(det.meshType||"mesh stitch").toLowerCase()+" panels",
@@ -3255,7 +3382,17 @@ function detailStepFor(key, brief){
     pleats:["Fold and stitch the pleats","Fold each pleat along its marked lines, pinning the pleats all in the same direction, then baste across the top and check the pleated panel measures your size before joining it on."],
     gathers:["Gather the fullness","Run two rows of long gathering stitches, pull the gathers up evenly to fit the seam they join, knot the threads, then pin and stitch with the gathered side up so you can keep the gathers even."],
     darts:["Sew the darts","Fold each dart right sides together, stitch from the wide end to the point, tapering the last stitches so the dart lies smooth. Press the darts toward the centre or hem."],
-    lining:["Add the lining","Make the lining as a second, simpler version of the outer pieces, join it at the neckline, armholes or top edge right sides together, then turn and press so the lining sits smoothly inside with no raw edges showing."],
+    bagHandles:["Attach the "+(det.handleType||"bag handles").toLowerCase(),
+      det.handleType&&det.handleType!=="Bag handles"
+      ? "Mark the handle placement centred on the front and back top edges. Fold a fabric tab over the bar of each of the "+det.handleType.toLowerCase()+", pin the tab ends to the bag top edge, and stitch a small box with an X through every tab so the "+det.handleType.toLowerCase()+" carry weight securely."
+      : "Fold and topstitch the bag handles, then stitch them firmly to the bag at the marks, sewing a small box with an X for strength."],
+    lining:["Add the "+(det.liningType?"cotton lining":"lining"),
+      "Make the "+(det.liningType?"cotton lining":"lining")+
+      " as a second, simpler version of the outer pieces from the "+
+      (det.liningType?"cotton lining fabric":"lining fabric")+
+      ", join it at the top edge right sides together, then turn and press so the "+
+      (det.liningType?"cotton lining":"lining")+
+      " sits smoothly inside with no raw edges showing."],
     facing:["Attach the neckline facing","Interface the facing pieces, join them at the shoulders, stitch the facing to the neckline right sides together, clip curves, understitch, and press the facing to the inside."],
     cuffs:["Add the cuffs","Interface and fold each cuff band, stitch it to the sleeve hem, fold it over the raw edge and topstitch the cuffs neatly."],
     elasticCuffs:["Add the elastic cuffs","Fold each cuff casing down, stitch leaving a gap, thread narrow elastic through for the elastic cuffs, join the elastic ends and close the gap."],
@@ -3267,7 +3404,10 @@ function detailStepFor(key, brief){
       ? "Join the patchwork panels with flat seams, arranging the colours so the patchwork balances across the whole piece."
       : "Join the patchwork pieces with accurate 3/8 inch seams, pressing each patchwork seam to one side, until the patchwork panel reaches the pattern size, then cut the garment piece from it."],
     grannySquare:["Make the granny squares","Work each granny square to the same size, block them all flat, then join the granny squares with flat seams into the panels shown in the guide."],
-    flowers:["Make and add the flowers","Work each flower centre and petals, then pin one flower in the middle of each square and sew the centre down first, tacking each petal tip so the flowers sit flat but raised."],
+    flowers:det.flowerName
+      ? ["Make and add the "+det.flowerName,
+         "Work the "+det.flowerName+" motif from a dark centre ring outward with petals around the centre, block it flat, pin it centred on the front panel, and sew the centre down first, tacking each petal tip so the "+det.flowerName+" sits flat but raised."]
+      : ["Make and add the flowers","Work each flower centre and petals, block the flowers flat, then pin them on the front panel and sew each centre down first, tacking each petal tip so the flowers sit flat but raised."],
     ribbing:["Work the ribbed edges",crochet
       ? "With the smaller hook, work single crochet in the back loop only for the ribbed edges - the unused front loops make the ribbing."
       : "Stitch the rib knit bands to the edges, stretching the ribbing gently so the ribbed edges hug without puckering."],
@@ -3341,7 +3481,7 @@ function ensureDetailSteps(steps, brief){
   var stepsText=steps.map(function(s){return s[0]+" "+s[1];}).join(" ");
   DETAIL_ORDER.forEach(function(k){
     if(!det[k]) return;
-    var re=DETAIL_KEYWORD[k];
+    var re=detailKeywordRe(k,det);
     if(re && !re.test(stepsText)){
       var s=detailStepFor(k,brief);
       if(s){ steps.splice(Math.max(1,steps.length-1),0,s);
@@ -3354,17 +3494,42 @@ function ensureDetailSteps(steps, brief){
     return !new RegExp("\\b"+occ+"\\b","i").test(stepsText);
   });
   if(occs.length){
+    var occPhrase=joinList(occs).replace("summer and market","summer market");
+    var occDim=(GARMENTS[brief.garment]||{}).dim||"apparel";
     steps.splice(Math.max(1,steps.length-1),0,
-      ["Finish for "+joinList(occs),
-       "Try the finished piece on as you will wear it for "+joinList(occs)+
-       " days, check the fit sitting, standing and moving, and give it a final "+
+      ["Finish for "+occPhrase,
+       (brief.family==="bag"
+         ? "Load the finished bag up as you will carry it on "+occPhrase+
+           " days, check the handles"+(detailsOf(brief).lining?" and lining":"")+
+           " carry the weight happily, and give it a final "
+         : occDim!=="apparel" && brief.family!=="hat"
+           ? "Check the finished piece in real use on "+occPhrase+
+             " days, and give it a final "
+           : "Try the finished piece on as you will wear it for "+occPhrase+
+             " days, check the fit sitting, standing and moving, and give it a final ")+
        (brief.crochet?"block and weave in any loose ends":"press and trim loose threads")+
-       " so it is ready for "+joinList(occs)+"."+
+       " so it is ready for "+occPhrase+"."+
        (occs.indexOf("beach")>-1
          ? " After salty beach days, rinse it in cool water and dry it flat in the shade.":"")]);
     stepsText=steps.map(function(x){return x[0]+" "+x[1];}).join(" ");
   }
   /* the cover-up identity is named in the steps, not assumed */
+  if(brief.garment==="coverUp" &&
+     /\bsarong\b/.test(String(brief.mission||"").toLowerCase()) &&
+     !/\bsarong\b/i.test(stepsText)){
+    steps.splice(Math.max(1,steps.length-1),0,
+      ["Check the sarong fit",
+       "Wrap the sarong around your waist over swimwear and tie it securely. The sarong cover up should overlap generously, move freely when you walk, and stay tied when you sit."]);
+    stepsText=steps.map(function(x){return x[0]+" "+x[1];}).join(" ");
+  }
+  if(brief.garment==="coverUp" &&
+     /\bpareo\b/.test(String(brief.mission||"").toLowerCase()) &&
+     !/\bpareo\b/i.test(stepsText)){
+    steps.splice(Math.max(1,steps.length-1),0,
+      ["Check the pareo fit",
+       "Wrap the pareo around your waist over swimwear and tie it securely. The pareo cover up should overlap generously, move freely when you walk, and stay tied when you sit."]);
+    stepsText=steps.map(function(x){return x[0]+" "+x[1];}).join(" ");
+  }
   if(brief.garment==="coverUp" && !/cover up/i.test(stepsText)){
     steps.splice(Math.max(1,steps.length-1),0,
       ["Check the cover up fit",
@@ -3446,6 +3611,7 @@ function constructionSteps(brief){
     if(det.embroidery) addDetail("embroidery");
     MOTIF_KEYS.forEach(function(k){ if(det[k]) addDetail(k); });
     if(det.applique && !hasMotif(det)) addDetail("applique");
+    if(det.flowers && !isGranny(brief)) addDetail("flowers");
     if(det.patchwork && !isGranny(brief)) addDetail("patchwork");
     STITCH_KEYS.forEach(function(k){ if(det[k]) addDetail(k); });
     if(det.mesh) addDetail("mesh");
@@ -3507,7 +3673,10 @@ function constructionSteps(brief){
       else add("Edge bands","With the smaller hook, work a neat single crochet band around the openings and hem so every edge lies flat.");
       if(det.fringe) addDetail("fringe");
       if(det.laceTrim) addDetail("laceTrim");
-      add("Finish and block","Weave in every end twice, in two directions. Block the finished piece gently to its measurements, let it dry completely, then try it on and smile.");
+      add("Finish and block","Weave in every end twice, in two directions. Block the finished piece gently to its measurements and let it dry completely, then "+
+        (brief.family==="bag"?"load it up and smile."
+         : brief.family==="blanket"?"drape it where it will live and smile."
+         : "try it on and smile."));
       return ensureDetailSteps(steps,brief);
     }
     if(fam==="coverUp"){
@@ -3582,9 +3751,10 @@ function constructionSteps(brief){
       add("Work the crown","Start with a magic ring and increase evenly in rounds until the crown circle reaches the diameter for your size - this sets the hat size.");
       add("Work the body and band","Work even rounds down to the depth for your size, then finish with the band or brim rows shown in the guide.");
     } else if(fam==="bag"){
-      add("Work the base and body","Work the bag base first, then work the body upward in rounds or panels to the height in the guide, keeping the corners neat.");
+      add("Work the base and body","Work the bag base first to the finished width and depth for your size, then work the body upward in rounds or panels to the finished height in the guide, keeping the corners neat. Block the front and back panels flat and check them against the finished bag dimensions before joining.");
       if(det.pockets) addDetail("pockets");
-      add("Add the handles","Work two firm handles or one long strap and attach them securely at the marks, stitching over the joins twice so the bag carries weight happily.");
+      if(det.bagHandles) addDetail("bagHandles");
+      else add("Add the handles","Work two firm handles or one long strap and attach them securely at the marks, stitching over the joins twice so the bag carries weight happily.");
       closureStep();
     } else if(fam==="blanket"){
       add("Work the blanket panel","Chain the starting width and work the pattern rows evenly to the finished length, counting stitches so the blanket edges stay straight.");
@@ -3618,7 +3788,10 @@ function constructionSteps(brief){
     else if(["crochet","sweater","vest","crochetTop","top","dress","robe","jacket"].indexOf(fam)>-1)
       add("Neat edging","With the smaller hook, work a neat single crochet edging around the openings and hem, spacing stitches evenly so the edge lies flat.");
     if(det.lining) addDetail("lining");
-    add("Block and finish","Weave in every end twice, in two directions. Block the finished piece gently to its measurements, let it dry completely, then try it on and smile.");
+    add("Block and finish","Weave in every end twice, in two directions. Block the finished piece gently to its measurements and let it dry completely, then "+
+      (fam==="bag"?"load it up, carry it on your shoulder and smile."
+       : fam==="blanket"?"drape it where it will live and smile."
+       : "try it on and smile."));
     return ensureDetailSteps(steps,brief);
   }
 
@@ -3699,9 +3872,10 @@ function constructionSteps(brief){
       :"Fold and stitch the hem, press every seam one last time, and try it on before you call it finished.");
   } else if(fam==="bag"){
     if(det.pockets) addDetail("pockets");
-    add("Sew the bag body","Stitch the front, back and gusset panels right sides together, boxing the bottom corners so the bag stands up. Press the seams open.");
+    add("Sew the bag body","Stitch the front, back and gusset panels right sides together, boxing the bottom corners so the bag stands up. Press the seams open and check the finished bag dimensions for your size.");
     if(det.lining) addDetail("lining");
-    add("Attach the handles","Fold and topstitch the handles or strap, then stitch them firmly to the bag at the marks, sewing a small box with an X for strength.");
+    if(det.bagHandles) addDetail("bagHandles");
+    else add("Attach the handles","Fold and topstitch the handles or strap, then stitch them firmly to the bag at the marks, sewing a small box with an X for strength.");
     closureStep();
     finishStep("Turn the bag right side out, press the top edge, and topstitch around the opening for a crisp finish.");
   } else if(fam==="blanket"){
@@ -4084,7 +4258,23 @@ function contentContradiction(text, brief){
   if(!det.motifHeart && has(/\bhearts?\b/)) return "hearts not ordered";
   if(!det.motifButterfly && has(/\bbutterfl/)) return "butterflies not ordered";
   if(!det.motifMoon && has(/\bmoons?\b/)) return "moons not ordered";
-  if(!det.flowers && brief.crochet && has(/\bflowers?\b|\bdaisies\b/)) return "flowers not ordered";
+  if(!det.flowers && brief.crochet &&
+     has(/\bflowers?\b|\bdaisies\b|\bsunflowers?\b|\btulips?\b|\bpeon(?:y|ies)\b|\bpopp(?:y|ies)\b|\bmarigolds?\b|\bhibiscus\b|\blotus\b|\bwildflowers?\b/))
+    return "flowers not ordered";
+  if(!det.bagHandles &&
+     has(/\b(?:wooden|bamboo|leather|rope|metal) handles?\b/))
+    return "bag handles not ordered";
+  /* a bag, blanket, hat, scarf, shawl or hair accessory is not a
+     garment: body measurements and sleeves contradict it whoever
+     wrote them (an apron keeps its waist ties) */
+  var nonGarment=["bag","blanket","hat","scarf","shawl","accessory"]
+    .indexOf(brief.family)>-1;
+  if(nonGarment && !ordered(/\bbust\b|\bwaist\b|\bhip\b|\bsleeves?\b/) &&
+     has(/\bbust\b|\bwaist\b|\bhip\b|\bsleeves?\b|\bneckline\b|\barmholes?\b/))
+    return "garment words on a non-garment";
+  if(brief.family==="apron" && !ordered(/\bsleeves?\b/) &&
+     has(/\bbust\b|\bsleeves?\b|\bneckline\b|\barmholes?\b/))
+    return "garment words on an apron";
   if(!isGranny(brief) && has(/granny square/)) return "granny squares not ordered";
   if(brief.garment!=="cardigan" && !ordered(/\bcardigan\b/) && has(/\bcardigan\b/)) return "cardigan words on another garment";
   if(brief.garment!=="top" && brief.garment!=="kidsTop" && !ordered(/\bblouse\b/) && has(/\bblouse\b/)) return "blouse words on another garment";
@@ -4132,7 +4322,7 @@ function detailKeywordsPresent(text, brief){
   var det=detailsOf(brief);
   return DETAIL_ORDER.every(function(k){
     if(!det[k]) return true;
-    var re=DETAIL_KEYWORD[k];
+    var re=detailKeywordRe(k,det);
     return !re || re.test(text);
   }) && extrasOf(brief).every(function(extra){
     return extraCovered(extra,text,brief);
@@ -4230,6 +4420,12 @@ function validateContent(raw, brief){
     out.productName=cleanField(raw.productName,base.productName,80);
     if(out.productName.toLowerCase().indexOf(templateLast)<0)
       out.productName=base.productName;
+    /* a named flower is the identity: a reply that drops the
+       sunflower from the name is repaired to the ordered name */
+    var detName=detailsOf(brief);
+    if(detName.flowerName &&
+       !hasWord(out.productName,detName.flowerName.split(" ")[0]))
+      out.productName=base.productName;
     out.garmentLabel=brief.garmentLabel;
   }
   out.correctedIdentity=corrected;
@@ -4285,6 +4481,15 @@ function validateContent(raw, brief){
         if(!row.finishedSize)
           row.finishedSize=dims.widthIn+" x "+dims.lengthIn+" inches";
       }
+      if(brief.family==="bag"){
+        var bd=bagDims(brief,row.size);
+        row.widthIn=row.widthIn||bd.widthIn;
+        row.heightIn=row.heightIn||bd.heightIn;
+        row.depthIn=row.depthIn||bd.depthIn;
+        if(!row.finishedSize) row.finishedSize=bd.finishedSize;
+        row.lengthIn=row.heightIn;
+        row.waistIn=null; row.hipIn=null; row.bustIn=null;
+      }
       return row;
     }).filter(Boolean);
     if(mapped.length) out.sizes=mapped;
@@ -4311,7 +4516,7 @@ function validateContent(raw, brief){
     var det=detailsOf(brief), missing=[];
     DETAIL_ORDER.forEach(function(k){
       if(!det[k]) return;
-      var re=DETAIL_KEYWORD[k];
+      var re=detailKeywordRe(k,det);
       if(re&&!re.test(text)) missing.push(detailLabelFor(k,det).toLowerCase());
     });
     extrasOf(brief).forEach(function(extra){
@@ -4322,6 +4527,14 @@ function validateContent(raw, brief){
     });
     if(brief.garment==="coverUp"&&!/cover up/i.test(text))
       missing.push("cover up");
+    if(brief.garment==="coverUp"&&
+       /\bsarong\b/.test(String(brief.mission||"").toLowerCase())&&
+       !/\bsarong\b/i.test(text))
+      missing.push("sarong");
+    if(brief.garment==="coverUp"&&
+       /\bpareo\b/.test(String(brief.mission||"").toLowerCase())&&
+       !/\bpareo\b/i.test(text))
+      missing.push("pareo");
     if(forDescription&&mid&&!mid.words.every(function(w){
         return hasWord(text,w); }))
       missing.push(mid.name.toLowerCase());
@@ -4343,9 +4556,20 @@ function validateContent(raw, brief){
     var missing=missingOrdered(text);
     if(needColours) missing=missing.concat(missingColours(text));
     /* ordered supplies are named as themselves, not as extra yarn */
+    var detNow=detailsOf(brief);
     var supplyLines={
       "stuffing":"Polyester stuffing, about 150 g, for a firm cuddly finish",
       "safety eyes":"Safety eyes, 10 mm, one pair, placed before closing"};
+    if(detNow.bagHandles && detNow.handleType!=="Bag handles")
+      supplyLines[detNow.handleType.toLowerCase()]=
+        "One pair of "+detNow.handleType.toLowerCase()+
+        ", about 6-7 inches (15-18 cm) across, sewn on with firm tabs";
+    if(detNow.liningType)
+      supplyLines["cotton lining"]=
+        "Cotton lining fabric, about 0.5 m, plus a yarn needle to sew the cotton lining in by hand";
+    if(detNow.flowerName)
+      supplyLines[detNow.flowerName]=
+        "Yarn for the "+detNow.flowerName+" motif: a dark centre colour and petal colours, included in the total amount";
     missing=missing.filter(function(m){
       if(supplyLines[m]){ kept.push(supplyLines[m]); return false; }
       return true;
@@ -4423,6 +4647,18 @@ function validateContent(raw, brief){
        body:"Weave in or trim every loose end, shape the finished piece gently, and check it sits beautifully."}];
     var keptText=keptSteps.map(function(s){
       return s.title+" "+s.body;}).join(" ");
+    /* ordered construction gets its real step, not a generic one */
+    var detSteps=detailsOf(brief);
+    ["bagHandles","lining","flowers"].forEach(function(k){
+      if(!detSteps[k]) return;
+      var re=detailKeywordRe(k,detSteps);
+      if(re && !re.test(keptText)){
+        var ds=detailStepFor(k,brief);
+        if(ds){ keptSteps.push({title:ds[0],body:ds[1]});
+          keptText=keptSteps.map(function(x){
+            return x.title+" "+x.body;}).join(" "); }
+      }
+    });
     var missingSteps=missingOrdered(keptText);
     if(missingSteps.length)
       keptSteps.push({title:"Finish the ordered details",
@@ -4498,6 +4734,13 @@ function validateContent(raw, brief){
       out.etsyTitle=ensureTitlePart(out.etsyTitle,"cover up");
   } else if(out.etsyTitle.toLowerCase().indexOf(templateLast)<0 ||
      out.etsyTitle.toLowerCase().indexOf(brief.skill.toLowerCase())<0 ||
+     (detailsOf(brief).flowerName &&
+       !hasWord(out.etsyTitle,detailsOf(brief).flowerName.split(" ")[0])) ||
+     (detailsOf(brief).bagHandles &&
+       detailsOf(brief).handleType!=="Bag handles" &&
+       !hasWord(out.etsyTitle,detailsOf(brief).handleType.split(" ")[0].toLowerCase())) ||
+     ((brief.styles||[]).indexOf("market")>-1 &&
+       !hasWord(out.etsyTitle,"market")) ||
      (brief.garment==="coverUp" && !/cover up/i.test(out.etsyTitle)) ||
      (detailsOf(brief).mesh && !/mesh/i.test(out.etsyTitle)) ||
      ((brief.styles||[]).indexOf("festival")>-1 && !/festival/i.test(out.etsyTitle)))
@@ -4688,6 +4931,252 @@ function validateContent(raw, brief){
   out.etsyDescription=dedupeColourPhrases(out.etsyDescription);
   out.faq=out.faq.map(function(f){
     return {q:dedupeColourPhrases(f.q),a:dedupeColourPhrases(f.a)};});
+  return out;
+}
+
+
+/* ============================================================
+   FINAL CHECK + AUTO-REPAIR — the check names every failure,
+   and repairContent fixes the pack itself: contradictory lines
+   are dropped, ordered details/extras/colours/occasions that
+   are missing are restored from the on-device engine, and the
+   title/tags/description are rebuilt to rule. Amora re-weaves
+   and repairs automatically; a content check is never a
+   dead-end "tap Try again" for the client.
+   ============================================================ */
+function packFailures(brief, content, layout, pack){
+  var det=detailsOf(brief), fails=[];
+  function chk(name,ok){ if(!ok) fails.push(name); }
+  var guide=pack&&pack[0], a0=pack&&pack[3];
+  var instantAt=content.tags.indexOf("instant download");
+  var coloursOk=!brief.colours || !brief.colours.length ||
+    brief.colours.every(function(c){
+      return content.etsyDescription.toLowerCase().indexOf(c)>-1 &&
+             content.materials.join(" ").toLowerCase().indexOf(c)>-1; });
+  var stepsText=content.sewingSteps.map(function(x){
+    return x.title+" "+x.body;}).join(" ");
+  var allText=content.productName+" "+content.etsyTitle+" "+
+    content.etsyDescription+" "+content.materials.join(" ")+" "+stepsText;
+  var midRun=missionIdentity(brief);
+  chk("pack files", !!pack && pack.length===4 &&
+    pack.every(function(x){return x.bytes&&x.bytes.length>1000&&x.pages>0;}));
+  chk("guide pages", !!guide && guide.pages===10);
+  chk("tags", content.tags.length===14 &&
+    content.tags.every(function(t){return t.length<=20;}));
+  chk("instant download tag", instantAt>-1 && instantAt<13);
+  chk("title", content.etsyTitle.length<=140 &&
+    /instant download/i.test(content.etsyTitle));
+  chk("title repeated words", !hasAdjacentDuplicate(content.etsyTitle));
+  chk("description repeated words",
+    !hasAdjacentDuplicate(content.etsyDescription));
+  chk("description files", /4\s*pdf/i.test(content.etsyDescription) &&
+    /\bA0\b/.test(content.etsyDescription));
+  chk("a0 sheets", !!a0 && content.a0Sheets===a0.pages &&
+    content.etsyDescription.indexOf(a0Phrase(a0.pages))>-1);
+  chk("materials details",
+    detailKeywordsPresent(content.materials.join(" "),brief) &&
+    orderedWordsPresent(content.materials.join(" "),brief));
+  chk("steps details", detailKeywordsPresent(stepsText,brief) &&
+    orderedWordsPresent(stepsText,brief));
+  chk("description details",
+    detailKeywordsPresent(content.etsyDescription,brief) &&
+    orderedWordsPresent(content.etsyDescription,brief));
+  chk("contradiction "+(contentContradiction(allText,brief)||""),
+    !contentContradiction(allText,brief));
+  chk("pocket pieces", det.pockets ||
+    !layout.pieces.some(function(pc){return /pocket/i.test(pc.name);}));
+  chk("sleeve pieces", !det.sleeveless ||
+    !layout.pieces.some(function(pc){
+      return /^(puff |bishop |bell |wide |long |cap )?sleeve/i.test(pc.name);}));
+  chk("identity pieces", !midRun ||
+    !layout.pieces.some(function(pc){
+      return /sleeve|back panel|front panel/i.test(pc.name);}));
+  chk("beginner tags", /beginner/i.test(brief.skill) ||
+    !content.tags.some(function(t){return /\bbeginner\b|\beasy\b/.test(t);}));
+  chk("summer tags", (brief.styles||[]).indexOf("summer")>-1 ||
+    !content.tags.some(function(t){return /\bsummer\b/.test(t);}));
+  chk("colours", coloursOk);
+  chk("extras", extrasOf(brief).every(function(extra){
+    return extraCovered(extra,content.materials.join(" "),brief) &&
+      extraCovered(extra,stepsText,brief) &&
+      extraCovered(extra,content.etsyDescription,brief); }));
+  chk("audience title", audienceOf(brief)==="women" ||
+    !/for Women/.test(content.etsyTitle));
+  chk("audience tags", audienceOf(brief)!=="men" ||
+    !content.tags.some(function(t){return /\bwomen\b/.test(t);}));
+  chk("crochet supplies", !brief.crochet ||
+    !/interfacing|pocketing|bias binding|fusible/i.test(
+      content.materials.join(" ")+" "+stepsText));
+  return fails;
+}
+function repairContent(content, brief){
+  /* the repair base is the mission's own product woven
+     on-device - for a bunny plush that is the bunny, never the
+     template cardigan guess */
+  var base=validateContent(null,brief), det=detailsOf(brief);
+  var midRepair=missionIdentity(brief);
+  var out;
+  try{ out=JSON.parse(JSON.stringify(content||{})); }
+  catch(e){ out={}; }
+  if(!out.productName || contentContradiction(out.productName,brief) ||
+     (det.flowerName &&
+       out.productName.toLowerCase().indexOf(det.flowerName.split(" ")[0])<0) ||
+     (midRepair&&midRepair.subject &&
+       out.productName.toLowerCase().indexOf(midRepair.subject)<0))
+    out.productName=base.productName;
+  out.garmentLabel=out.garmentLabel&&
+    !contentContradiction(out.garmentLabel,brief)
+    ? out.garmentLabel : base.garmentLabel;
+  out.correctedIdentity=!!(content.correctedIdentity||
+    base.correctedIdentity);
+  out.tagline=out.tagline&&!contentContradiction(out.tagline,brief)
+    ? out.tagline : base.tagline;
+  /* ordered things a field must carry, with the test for each */
+  function orderedNeeds(){
+    var needs=[];
+    DETAIL_ORDER.forEach(function(k){
+      if(!det[k]) return;
+      needs.push({label:detailLabelFor(k,det).toLowerCase(),
+        re:detailKeywordRe(k,det)});
+    });
+    extrasOf(brief).forEach(function(extra){
+      needs.push({label:extra,re:extraRe(extra),
+        covered:function(text){ return extraCovered(extra,text,brief); }});
+    });
+    occasionWordsOf(brief).forEach(function(w){
+      needs.push({label:w,re:new RegExp("\\b"+w+"\\b","i")});
+    });
+    if(brief.garment==="coverUp"){
+      needs.push({label:"cover up",re:/cover up/i});
+      if(/\bsarong\b/.test(String(brief.mission||"").toLowerCase()))
+        needs.push({label:"sarong",re:/\bsarong\b/i});
+      if(/\bpareo\b/.test(String(brief.mission||"").toLowerCase()))
+        needs.push({label:"pareo",re:/\bpareo\b/i});
+    }
+    return needs;
+  }
+  function missingIn(text,needs){
+    return needs.filter(function(n){
+      return n.covered ? !n.covered(text) : !(n.re&&n.re.test(text));
+    });
+  }
+  function baseLineFor(need,lines){
+    for(var i=0;i<lines.length;i++){
+      var t=lines[i];
+      if(contentContradiction(t,brief)) continue;
+      if(need.covered ? need.covered(t) : (need.re&&need.re.test(t)))
+        return t;
+    }
+    return "";
+  }
+  /* materials: drop contradictory lines, restore what is missing
+     from the on-device materials (real supplies, named as ordered) */
+  var mats=(Array.isArray(out.materials)?out.materials:[])
+    .filter(function(l){ return typeof l==="string"&&l.trim()&&
+      !contentContradiction(l,brief); });
+  if(!mats.length) mats=base.materials.slice();
+  var needs=orderedNeeds();
+  (brief.colours||[]).forEach(function(c){
+    needs.push({label:c,re:new RegExp(
+      "\\b"+c.replace(/ /g,"\\s+")+"\\b","i")});
+  });
+  missingIn(mats.join(" "),needs).forEach(function(n){
+    var line=baseLineFor(n,base.materials);
+    if(line&&mats.indexOf(line)<0) mats.push(line);
+  });
+  var stillMats=missingIn(mats.join(" "),needs);
+  if(stillMats.length)
+    mats.push("Included in the amount above: "+
+      joinList(stillMats.map(function(n){return n.label;}))+
+      ", so every ordered detail is covered.");
+  out.materials=mats;
+  out.materialsList=mats.slice();
+  /* steps: drop contradictory steps, add the real detail steps */
+  var steps=(Array.isArray(out.sewingSteps)?out.sewingSteps:[])
+    .filter(function(st){ return st&&(st.title||st.body)&&
+      !contentContradiction((st.title||"")+" "+(st.body||""),brief); })
+    .map(function(st){ return [String(st.title||"Step"),
+      String(st.body||"")]; });
+  if(steps.length<3)
+    steps=base.sewingSteps.map(function(st){ return [st.title,st.body]; });
+  steps=ensureDetailSteps(steps,brief);
+  out.sewingSteps=steps.map(function(st){
+    return {title:st[0],body:st[1]}; });
+  /* description: drop contradictory lines, restore missing
+     ordered words and the file list */
+  var descLines=String(out.etsyDescription||"").split("\n")
+    .filter(function(l){ return !contentContradiction(l,brief); });
+  var desc=descLines.join("\n").trim();
+  if(desc.length<80) desc=base.etsyDescription;
+  var descNeeds=orderedNeeds();
+  (brief.colours||[]).forEach(function(c){
+    descNeeds.push({label:c,re:new RegExp(
+      "\\b"+c.replace(/ /g,"\\s+")+"\\b","i")});
+  });
+  var missingDesc=missingIn(desc,descNeeds);
+  if(missingDesc.length)
+    desc+="\nDETAILS: "+joinList(missingDesc.map(function(n){
+      return n.label; }))+".";
+  if(!/4\s*pdf/i.test(desc)||!/\bA0\b/.test(desc))
+    desc+="\nWHAT YOU RECEIVE: instant download, 4 PDF files - "+
+      "10-page guide, A4 pattern pages, US Letter pattern pages "+
+      "and an A0 copy-shop pattern, no taping.";
+  out.etsyDescription=dedupeAdjacentWords(desc);
+  /* title: rebuild to rule when it breaks one */
+  if(!out.etsyTitle || out.etsyTitle.length>140 ||
+     !/instant download/i.test(out.etsyTitle) ||
+     hasAdjacentDuplicate(out.etsyTitle) ||
+     contentContradiction(out.etsyTitle,brief) ||
+     (audienceOf(brief)!=="women"&&/for Women/.test(out.etsyTitle)))
+    out.etsyTitle=base.etsyTitle;
+  if(out.etsyTitle.length>140 ||
+     !/instant download/i.test(out.etsyTitle)){
+    var suffix=" | Instant Download";
+    var head=(out.productName+" Pattern PDF | "+brief.skill)
+      .slice(0,140-suffix.length).replace(/\s+\S*$/,"").trim();
+    out.etsyTitle=dedupeAdjacentWords(head+suffix);
+  }
+  /* tags: exactly 14, instant download reserved, nothing unordered */
+  var identity=out.correctedIdentity
+    ? {words:String((brief.mission||"")+" "+out.productName)
+        .toLowerCase().split(/[^a-z0-9]+/).filter(Boolean)}
+    : null;
+  var tags=finalizeTags((Array.isArray(out.tags)?out.tags:[])
+    .concat(base.tags),brief,identity);
+  if(!/beginner/i.test(brief.skill))
+    tags=tags.filter(function(t){
+      return !/\bbeginner\b|\beasy\b/.test(t); });
+  if((brief.styles||[]).indexOf("summer")<0)
+    tags=tags.filter(function(t){ return !/\bsummer\b/.test(t); });
+  if(audienceOf(brief)==="men")
+    tags=tags.filter(function(t){ return !/\bwomen\b/.test(t); });
+  var pad=["pattern pdf","diy pattern","handmade pattern",
+    "digital pattern","printable pattern","a0 a4 letter pdf",
+    "pdf pattern download","pattern pdf download"];
+  for(var pi=0;tags.length<14&&pi<pad.length;pi++)
+    if(tags.indexOf(pad[pi])<0) tags.push(pad[pi]);
+  tags=tags.slice(0,14);
+  if(tags.indexOf("instant download")<0){
+    tags.splice(Math.min(4,tags.length),0,"instant download");
+    tags=tags.slice(0,14);
+  }
+  out.tags=tags;
+  /* sizes: finished dimensions for non-garments */
+  if(brief.family==="bag"||brief.family==="blanket"||
+     !Array.isArray(out.sizes)||!out.sizes.length)
+    out.sizes=base.sizes;
+  out.quantityRows=base.quantityRows;
+  out.fabricAmount=out.fabricAmount&&
+    !contentContradiction(out.fabricAmount,brief)
+    ? out.fabricAmount : base.fabricAmount;
+  out.cuttingLayout=(Array.isArray(out.cuttingLayout)?out.cuttingLayout:[])
+    .filter(function(l){ return typeof l==="string"&&
+      !contentContradiction(l,brief); });
+  if(!out.cuttingLayout.length) out.cuttingLayout=base.cuttingLayout;
+  out.faq=(Array.isArray(out.faq)?out.faq:[]).filter(function(f){
+    return f&&f.q&&f.a&&!contentContradiction(f.q+" "+f.a,brief); });
+  if(!out.faq.length) out.faq=base.faq;
+  out.garmentKw=out.garmentKw||base.garmentKw;
   return out;
 }
 
@@ -5276,8 +5765,11 @@ function patternLayout(brief, content){
   /* a corrected finished identity gets its own pieces - a plush
      toy is head, body, ears, arms and legs, never garment panels */
   var midLayout=missionIdentity(brief);
+  var knownFinishedFamily=["bag","blanket","hat","scarf","shawl","apron","accessory"]
+    .indexOf(fam)>-1;
   var correctedFinished=!!(content&&content.correctedIdentity&&
-    (midLayout||sizes.some(function(r){return !!r.finishedSize;})));
+    (midLayout||(!knownFinishedFamily &&
+      sizes.some(function(r){return !!r.finishedSize;}))));
 
   if(correctedFinished){
     var maxH=(maxS&&maxS.heightIn)||12;
@@ -5394,7 +5886,7 @@ function patternLayout(brief, content){
       return piece(name,cut,panelOutline(w,h),
         {single:true,noNotch:true,labelX:0.7,labelY:Math.min(h-1,3.2),note:note||"Block to size"});
     }
-    var bustW=maxS.bustIn/2+1, hipW=maxS.hipIn/2+1;
+    var bustW=(maxS.bustIn||36)/2+1, hipW=(maxS.hipIn||38)/2+1;
     var items=[];
     if(fam==="crochet"||fam==="jacket"){
       items=[panel("BACK PANEL","Make 1",bustW,effLen),
@@ -5448,8 +5940,14 @@ function patternLayout(brief, content){
           {single:true,noNotch:true,labelX:2.6,labelY:5.4,note:"Increase evenly"}),
         panel("HAT BAND","Work even rounds",22,3.4,"Band / brim rows")];
     } else if(fam==="bag"){
-      items=[panel("BAG FRONT","Make 1",14,14),panel("BAG BACK","Make 1",14,14),
-        panel("BAG BASE","Make 1",14,4,"Gusset / base")];
+      var bagMax=bagDims(brief,maxS.size);
+      var bagW=maxS.widthIn||bagMax.widthIn, bagH=maxS.heightIn||bagMax.heightIn,
+          bagD=maxS.depthIn||bagMax.depthIn;
+      items=[panel("BAG FRONT","Make 1",bagW,bagH,
+          "Finished up to "+bagW+" x "+bagH+" in"),
+        panel("BAG BACK","Make 1",bagW,bagH,
+          "Finished up to "+bagW+" x "+bagH+" in"),
+        panel("BAG BASE","Make 1",bagW,bagD,"Gusset / base, "+bagD+" in deep")];
     } else if(fam==="blanket"){
       var bw=maxS.widthIn||(brief.garment==="babyBlanket"?30:36);
       var bl2=maxS.lengthIn||effLen;
@@ -5615,10 +6113,18 @@ function patternLayout(brief, content){
     var jr=row(jItems,1.3);
     sheetW=jr.width; sheetH=jr.y+0.4;
   } else if(fam==="bag"){
+    var sbagMax=bagDims(brief,maxS.size);
+    var sbagW=maxS.widthIn||sbagMax.widthIn, sbagH=maxS.heightIn||sbagMax.heightIn,
+        sbagD=maxS.depthIn||sbagMax.depthIn;
     var bagItems=[
-      piece("BAG FRONT","Cut 1",panelOutline(14,14),{grainX:7,labelX:2,labelY:8}),
-      piece("BAG BACK","Cut 1",panelOutline(14,14),{grainX:7,labelX:2,labelY:8}),
-      piece("BAG GUSSET","Cut 1",panelOutline(14,4.5),{grainX:7,labelX:2,labelY:2.8,note:"Base + sides"}),
+      piece("BAG FRONT","Cut 1",panelOutline(sbagW,sbagH),
+        {grainX:sbagW/2,labelX:2,labelY:sbagH*0.55,
+         note:"Finished up to "+sbagW+" x "+sbagH+" in"}),
+      piece("BAG BACK","Cut 1",panelOutline(sbagW,sbagH),
+        {grainX:sbagW/2,labelX:2,labelY:sbagH*0.55,
+         note:"Finished up to "+sbagW+" x "+sbagH+" in"}),
+      piece("BAG GUSSET","Cut 1",panelOutline(sbagW,sbagD),
+        {grainX:sbagW/2,labelX:2,labelY:Math.max(1.4,sbagD*0.55),note:"Base + sides"}),
       piece("HANDLES","Cut 2",strapOutline(22,2.2),
         {single:true,compact:true,labelX:0.7,labelY:1.05,note:"Fold + topstitch"})];
     var bgr=row(bagItems.slice(0,2),1.3);
@@ -5732,9 +6238,14 @@ function patternLayout(brief, content){
       function(s){return skirtPanelOutline(s,Math.max(10,effLen*0.32),"tiered");},
       {fold:true,grainX:6,labelX:2.4,labelY:6,note:"Gather tier to skirt above"}));
   if(det.lining)
-    extra(piece("LINING PANEL","Cut as main pieces in lining fabric",
-      panelOutline(function(s){return s.bustIn/4+3;},Math.min(20,effLen)),
-      {grainX:4,labelX:1,labelY:6,note:"Lining - mirror of outer pieces"}));
+    extra(piece("LINING PANEL",
+      "Cut as main pieces in "+(det.liningType?"cotton lining fabric":"lining fabric"),
+      fam==="bag"
+        ? panelOutline((maxS.widthIn||bagDims(brief,maxS.size).widthIn),
+            (maxS.heightIn||bagDims(brief,maxS.size).heightIn))
+        : panelOutline(function(s){return (s.bustIn||36)/4+3;},Math.min(20,effLen)),
+      {grainX:4,labelX:1,labelY:6,
+       note:(det.liningType?"Cotton lining":"Lining")+" - mirror of outer pieces"}));
   if(det.buttons && (brief.garment==="shirt"||brief.garment==="shirtDress"||fam==="top"))
     extra(piece("BUTTON PLACKET",brief.crochet?"Work 2 button bands":"Cut 2 + interfacing",
       panelOutline(3.2,Math.min(24,effLen)),
@@ -6178,7 +6689,9 @@ function buildGuidePdf(brief, content, layout, images){
   var crochetTop=crochet && isCrochetTop(brief);
   var midGuide=missionIdentity(brief);
   var correctedGuide=!!(content.correctedIdentity&&
-    (midGuide||content.sizes.some(function(r){return !!r.finishedSize;})));
+    (midGuide||(["bag","blanket","hat","scarf","shawl","apron","accessory"]
+      .indexOf(brief.family)<0 &&
+      content.sizes.some(function(r){return !!r.finishedSize;}))));
   var kind=crochet?"CROCHET PATTERN":"SEWING PATTERN";
   var ink="#3d2432", rose="#c93a68", soft="#fdf0f4", cream="#fff8f1";
   var a0Count=a0SheetCountForLayout(layout,content);
@@ -6353,7 +6866,8 @@ function buildGuidePdf(brief, content, layout, images){
     sizeRowFn=function(r,q,idx){
       var eff=effectiveLengthIn(brief), a,b;
       if(dimG==="blanket"){ a=(r.widthIn||30)+'"'; b=(r.lengthIn||eff)+'"'; }
-      else if(dimG==="bag"){ a=(12+idx*1.5)+'"'; b=(12+idx*1.5)+'"'; }
+      else if(dimG==="bag"){ var gbd=bagDims(brief,r.size);
+        a=(r.widthIn||gbd.widthIn)+'"'; b=(r.heightIn||gbd.heightIn)+'"'; }
       else if(dimG==="hat"){ a=(20.5+idx)+'"'; b='9"'; }
       else if(dimG==="scarf"){ a='8"'; b=eff+'"'; }
       else if(dimG==="shawl"){ a=eff+'"'; b='26"'; }
@@ -6464,6 +6978,8 @@ function buildGuidePdf(brief, content, layout, images){
     ["collar","Collar","Interfaced, turned and pressed for a crisp edge"],
     ["buttons","Buttonholes","Test on scrap first, then work each buttonhole"],
     ["lining","Lining","A second, simpler version sitting smoothly inside"],
+    ["bagHandles","Bag handles","Bought handles sewn on with firm tabs - reinforce every join"],
+    ["flowers","Flower motif","Centre first, petals around, tacked flat so it sits raised"],
     ["hood","Hood","Centre seam first, then joined to the neckline"],
     ["laceTrim","Lace trim","Stitched close to both edges so it lies flat"],
     ["embroidery","Embroidery","Worked on the flat panel before joining"],
@@ -6605,7 +7121,9 @@ function buildGuidePdf(brief, content, layout, images){
     "Try the top on with the neck strap and back ties pinned in place, then work the edging."
   ]:crochet?[
     "Lay every panel flat and check the arrangement and measurements before the final joins.",
-    "Join with flat seams, then check the fit before the final edging."
+    brief.family==="bag"
+      ? "Join with flat seams, then load the bag and check the handles carry the weight."
+      : "Join with flat seams, then check the fit before the final edging."
   ]:[
     "Try it on before the final hem - check the fit sitting, standing and walking.",
     "Match every notch one last time; small twists now become wrinkles later."
@@ -6625,7 +7143,9 @@ function buildGuidePdf(brief, content, layout, images){
     "Weave in every end twice, in two directions. Do not rely on a single knot.",
     "Wash gently in cool water and dry flat in the shade to keep the colour lovely."
   ]:crochet?[
-    "Join panels with flat seams so the inside feels smooth against the skin.",
+    brief.family==="bag"
+      ? "Join panels with flat seams so the lining sits smooth inside, and check every handle join is secure."
+      : "Join panels with flat seams so the inside feels smooth against the skin.",
     "Block the finished piece gently to its measurements and let it dry completely.",
     "Weave in every end twice, in two directions. Do not rely on a single knot.",
     "Wash gently in cool water and dry flat to keep the shape lovely."
@@ -6641,7 +7161,9 @@ function buildGuidePdf(brief, content, layout, images){
     "Work it in a contrast colour next time, or keep one calm colour for a quiet look.",
     correctedGuide
       ? "Make it bigger or smaller next time by changing your yarn or hook size, keeping every piece in proportion."
-      : "Lengthen or shorten at the hem line before you begin - keep the measurements even on both sides."
+      : brief.family==="bag"
+        ? "Scale the width, height and depth together next time, keeping the handles and lining in proportion."
+        : "Lengthen or shorten at the hem line before you begin - keep the measurements even on both sides."
   ],y)+14;
   if(imgNames.length>1){
     drawImageSmart(p,imgNames[1],images[1].w,images[1].h,m,y,W-m*2,210);
@@ -6649,7 +7171,9 @@ function buildGuidePdf(brief, content, layout, images){
       m,y+232,W-m*2,{size:11,lineHeight:16.5,color:"#555555"});
   } else {
     p.setFill(soft); p.setStroke("#f0d5df",1,[]); p.rect(m,y,W-m*2,96,"both");
-    p.para("Photograph your finished make in soft daylight, worn and flat. Beautiful photos are what turn a good pattern into a loved one.",
+    p.para(brief.family==="bag"
+        ? "Photograph your finished bag in soft daylight, carried and flat, with something lovely inside it. Beautiful photos are what turn a good pattern into a loved one."
+        : "Photograph your finished make in soft daylight, worn and flat. Beautiful photos are what turn a good pattern into a loved one.",
       m+20,y+30,W-m*2-40,{size:11.5,lineHeight:17,color:"#5a2440"});
   }
 
@@ -7597,7 +8121,9 @@ function guidePreviewPages(brief,content,cover){
   var layout=patternLayout(brief,content);
   var correctedPreview=!!(content.correctedIdentity&&
     (missionIdentity(brief)||
-     content.sizes.some(function(r){return !!r.finishedSize;})));
+     (["bag","blanket","hat","scarf","shawl","apron","accessory"]
+       .indexOf(brief.family)<0 &&
+      content.sizes.some(function(r){return !!r.finishedSize;}))));
   var half=Math.ceil(content.sewingSteps.length/2);
   function stepList(list,from){
     return list.map(function(st,i){return (from+i+1)+". "+st.title;}).join("\n");
@@ -8005,6 +8531,15 @@ function serverPrompt(brief){
     "Every ordered identity, occasion and detail word MUST appear in the materials, "+
     "the steps, the description DETAILS and the tags, and a Beginner pack must carry "+
     "a beginner tag."+
+    (brief.family==="bag"
+      ?"\nThis is a bag, not a garment: give finished bag dimensions (width x height x depth) for every size, and never mention bust, waist, hip, sleeves or cardigan. "+
+        (det.bagHandles&&det.handleType!=="Bag handles"
+          ? det.handleType+" are real bought handles: list one pair in materials and attach them with firm tabs in the steps - never as extra yarn. ":"")+
+        (det.lining
+          ? (det.liningType||"The lining")+" is a real fabric lining inside the bag: list the lining fabric in materials and sew it in by hand in the steps - lining fabric is allowed and expected in a crochet bag. ":"")+
+        (det.flowerName
+          ? "The "+det.flowerName+" is a motif on the front panel: name the "+det.flowerName+" in productName, title, materials, steps, description and tags.":"")
+      :"")+
     (brief.garment==="coverUp"
       ?"\nIf the mission is a beach cover up worn over swimwear, the words cover up must appear "+
        "in the title, materials, steps, description and tags."
@@ -8258,64 +8793,11 @@ function runAgent(){
     thought("Listing Writer is wording your <b>title, description and 14 tags</b>…");
     return wait(850);
   }).then(function(){
-    var detCheck=detailsOf(brief);
-    function packSound(){
-      var instantAt=content.tags.indexOf("instant download");
-      var coloursOk=!brief.colours || !brief.colours.length ||
-        brief.colours.every(function(c){
-          return content.etsyDescription.toLowerCase().indexOf(c)>-1 &&
-                 content.materials.join(" ").toLowerCase().indexOf(c)>-1; });
-      var allText=content.productName+" "+content.etsyTitle+" "+
-        content.etsyDescription+" "+content.materials.join(" ")+" "+
-        content.sewingSteps.map(function(x){return x.title+" "+x.body;}).join(" ");
-      return state.pack.length===4 &&
-      state.pack.every(function(x){return x.bytes&&x.bytes.length>1000&&x.pages>0;}) &&
-      parts.guide.pages===10 &&
-      content.tags.length===14 && content.tags.every(function(t){return t.length<=20;}) &&
-      instantAt>-1 && instantAt<13 &&
-      content.etsyTitle.length<=140 && /instant download/i.test(content.etsyTitle) &&
-      !hasAdjacentDuplicate(content.etsyTitle) &&
-      !hasAdjacentDuplicate(content.etsyDescription) &&
-      /4\s*pdf/i.test(content.etsyDescription) && /\bA0\b/.test(content.etsyDescription) &&
-      content.a0Sheets===parts.a0.pages &&
-      content.etsyDescription.indexOf(a0Phrase(parts.a0.pages))>-1 &&
-      detailKeywordsPresent(content.materials.join(" "),brief) &&
-      detailKeywordsPresent(content.sewingSteps.map(function(x){
-        return x.title+" "+x.body;}).join(" "),brief) &&
-      detailKeywordsPresent(content.etsyDescription,brief) &&
-      !contentContradiction(allText,brief) &&
-      (detCheck.pockets || !layout.pieces.some(function(pc){return /pocket/i.test(pc.name);})) &&
-      (!detCheck.sleeveless || !layout.pieces.some(function(pc){
-        return /^(puff |bishop |bell |wide |long |cap )?sleeve/i.test(pc.name);})) &&
-      (!midRun || !layout.pieces.some(function(pc){
-        return /sleeve|back panel|front panel/i.test(pc.name);})) &&
-      (/beginner/i.test(brief.skill) ||
-        !content.tags.some(function(t){return /\bbeginner\b|\beasy\b/.test(t);})) &&
-      ((brief.styles||[]).indexOf("summer")>-1 ||
-        !content.tags.some(function(t){return /\bsummer\b/.test(t);})) &&
-      coloursOk &&
-      extrasOf(brief).every(function(extra){
-        return extraCovered(extra,content.materials.join(" "),brief) &&
-          extraCovered(extra,content.sewingSteps.map(function(x){
-            return x.title+" "+x.body;}).join(" "),brief) &&
-          extraCovered(extra,content.etsyDescription,brief); }) &&
-      (audienceOf(brief)==="women" || !/for Women/.test(content.etsyTitle)) &&
-      (audienceOf(brief)!=="men" ||
-        !content.tags.some(function(t){return /\bwomen\b/.test(t);})) &&
-      (!brief.crochet ||
-        !/interfacing|pocketing|bias binding|fusible/i.test(
-          content.materials.join(" ")+" "+
-          content.sewingSteps.map(function(x){return x.title+" "+x.body;}).join(" ")));
-    }
-    var ok=packSound();
-    if(!ok){
-      /* never lose a pack to its own materials: re-weave with the
-         on-device engine, which honours the order exactly - a
-         corrected identity re-weaves as itself, never as the
-         template guess - and rebuild every PDF */
-      thought("Amora's final check found a loose thread — re-weaving "+
-        "the <b>"+esc(content.productName)+"</b> herself.");
-      content=applyTone(validateContent(null,brief));
+    /* Final check with automatic repair: a loose thread is
+       re-woven on-device, then repaired field by field, then
+       woven from the template and repaired again - the client
+       never hits a dead-end Try again for a content check. */
+    function rebuildPack(){
       layout=patternLayout(brief,content);
       applyA0Count(brief,content,layout);
       parts.guide=buildGuidePdf(brief,content,layout,guideImgs);
@@ -8335,9 +8817,38 @@ function runAgent(){
         {id:"a0",title:"Big Sheet (A0)",file:base2+"-a0-pattern.pdf",
          bytes:parts.a0.bytes,pages:parts.a0.pages,meta:"For the copy shop · "+parts.a0.pages+" large sheet"+(parts.a0.pages>1?"s":"")}
       ];
-      ok=packSound();
+      var zip2=buildZip(state.pack.map(function(x){
+        return {name:x.file,bytes:x.bytes};}));
+      if(!zip2 || zip2.length<1000)
+        throw new Error("The ZIP did not tie together properly.");
+      return packFailures(brief,content,layout,state.pack);
     }
-    if(!ok) throw new Error("Amora's final check found a problem with the pack.");
+    var fails=packFailures(brief,content,layout,state.pack);
+    if(fails.length){
+      /* re-weave with the on-device engine, which honours the
+         order exactly - a corrected identity re-weaves as
+         itself, never as the template guess */
+      thought("Amora's final check found a loose thread — re-weaving "+
+        "the <b>"+esc(content.productName)+"</b> herself.");
+      content=applyTone(validateContent(null,brief));
+      fails=rebuildPack();
+    }
+    if(fails.length){
+      thought("Still a loose thread ("+esc(fails.join(", "))+
+        ") — Amora is repairing the <b>"+esc(content.productName)+
+        "</b> herself.");
+      content=applyTone(repairContent(content,brief));
+      fails=rebuildPack();
+    }
+    if(fails.length){
+      thought("One last re-weave — Amora is weaving the <b>"+
+        esc(content.productName)+"</b> from her own pattern book.");
+      content=applyTone(repairContent(templateContent(brief),brief));
+      fails=rebuildPack();
+    }
+    if(fails.length)
+      throw new Error("Amora's final check found a problem with the pack ("+
+        fails.join(", ")+").");
     thought("Checked: 10-page guide, 4 PDFs in one ZIP, title <b>"+content.etsyTitle.length+
       "/140</b> characters with Instant Download, <b>14 tags</b> including instant download, no repeated words. ✦");
     setSkill(3,"done");
