@@ -526,15 +526,7 @@ body.reduce-motion .orb,body.reduce-motion .orb-glow,body.reduce-motion .weave-o
 body.reduce-motion .particles i{animation:none}
 body.reduce-motion .orb-dust{display:none}
 </style>
-<link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png">
-<link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png">
-<link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
-<link rel="manifest" href="/manifest.webmanifest">
-<meta name="theme-color" content="#17102a">
-<meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="Amora Loom">
-</head>
+<link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png"><link rel="apple-touch-icon" href="/apple-touch-icon.png"><link rel="manifest" href="/manifest.webmanifest"><meta name="theme-color" content="#17102a"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Amora Loom"></head>
 <body>
 <span class="sr-only" role="status" id="statusText">Amora Loom</span>
 
@@ -1772,6 +1764,8 @@ function parseBrief(mission, chips, memory){
      a regular-length garment with long sleeves */
   var lengthText = text
     .replace(/\b(?:long|short|wide|puff|bishop|bell|flutter|cap|raglan|dolman|balloon|regular|full|cropped|three quarter)?\s*(?:wide\s+|puff\s+)?sleeves?\b/g," ")
+    /* long ears on a bunny are not a long garment */
+    .replace(/\b(?:long|short)\s+(?:ears?|legs?|arms?|tail|bow|ribbon)\b/g," ")
     .replace(/\bsleeveless\b/g," ");
   /* Same rule as sleeves: an untouched order-box default (the
      middle length option) is not an order. Length is only set -
@@ -1826,7 +1820,12 @@ function parseBrief(mission, chips, memory){
      (garment==="cardigan" && (details.flowers || details.patchwork))))
     construction="granny";
 
-  var extras=extractExtras(text);
+  var extras=extractExtras(text).map(function(extra){
+    /* keep ordered phrases whole: safety eyes, long ears */
+    if(extra==="safety" && /safety eyes/.test(text)) return "safety eyes";
+    if(extra==="ears" && /long ears/.test(text)) return "long ears";
+    return extra;
+  }).filter(function(extra,i,all){ return all.indexOf(extra)===i; });
   var noun=g.noun, kw=g.kw, label=g.label;
   /* audience is part of the product name when it is not women */
   if(audience==="men" && ["shirt","kurta","kurti","tunic","trousers","shorts","jacket","coat","sweater","cardigan","vest"].indexOf(garment)>-1){
@@ -1939,6 +1938,7 @@ function parseBrief(mission, chips, memory){
     colourDistribution:colourInfo.colourDistribution||"", extras:extras,
     craft:crochet?"Crochet":"Sewing", details:details, defaultClosure:defaultClosure,
     styles:styles, productName:productName, crochet:crochet,
+    garmentDetected:detected,
     shopName:memory.shopName||"", notes:memory.notes||""
   };
 }
@@ -2568,6 +2568,17 @@ function finalizeTags(tags, brief, identity){
       if(new RegExp("\\b"+gw[gi]+"\\b").test(t) &&
          garmentWords[gw[gi]].indexOf(brief.garment)<0 &&
          !(identity&&missionHas(gw[gi]))) return;
+    }
+    var midTag=missionIdentity(brief);
+    if(midTag){
+      /* the template product and garment audiences never tag a
+         mission identity they do not belong to */
+      if(new RegExp("\\b"+last+"\\b").test(t)&&
+         !new RegExp("\\b"+last+"\\b").test(missionText)) return;
+      if(/\bwomen\b|\bmen\b|\bmens\b|\bkids?\b|\bgirls?\b|\bboys?\b/.test(t)&&
+         !/\bwomen\b|\bmen\b|\bmens\b|\bkids?\b|\bgirls?\b|\bboys?\b/
+           .test(missionText)) return;
+      if(/plus size/.test(t)) return;
     }
     var audNow=audienceOf(brief);
     if(/\bkids?\b|\bchildren\b/.test(t) &&
@@ -3635,6 +3646,238 @@ function templateContent(brief){
     a0Sheets:a0SheetCount(brief)
   };
 }
+/* ============================================================
+   MISSION IDENTITY — the product the customer actually ordered,
+   read from the mission itself. When the template guess is a
+   different product (a crochet amigurumi bunny plush toy the
+   template called a cardigan, baby booties, a sunflower
+   coaster), this identity is the truth: the server is told it
+   plainly, a reply that follows the template guess is repaired
+   around it, and even the on-device fallback weaves this
+   product — never the template guess.
+   ============================================================ */
+function missionIdentity(brief){
+  if(!brief) return null;
+  var text=" "+String(brief.mission||"").toLowerCase()
+    .replace(/[-–—]/g," ").replace(/['’]/g,"")+" ";
+  var templateLast=garmentKw(brief).split(" ").pop();
+  function ordered(w){
+    return new RegExp("\\b"+w.replace(/ /g,"\\s+")+"\\b").test(text);
+  }
+  if(ordered(templateLast)) return null;
+  var animals=["bunny","rabbit","teddy","bear","cat","dog","frog","octopus",
+    "elephant","fox","owl","penguin","turtle","mouse","pig","panda","koala",
+    "duck","chick","lamb","deer","unicorn","dragon","bee","butterfly","snail",
+    "whale","shark","monkey","lion","tiger","giraffe","hippo","cow","horse"];
+  var animal="";
+  animals.forEach(function(a){ if(!animal&&ordered(a)) animal=a; });
+  if(/\bteddy bear\b/.test(text)) animal="teddy bear";
+  var plushy=/\b(amigurumi|plush|stuffed|soft toy)\b/.test(text) ||
+    (animal && /\b(toy|doll)\b/.test(text));
+  if(plushy){
+    var subject=animal;
+    if(!subject){
+      var before=/\b([a-z]+)\s+(?:plush|toy|doll)\b/.exec(text);
+      var after=/\bamigurumi\s+([a-z]+)\b/.exec(text);
+      var skip={crochet:1,amigurumi:1,stuffed:1,soft:1,cute:1,plush:1,
+        handmade:1,small:1,big:1,mini:1};
+      if(before&&!skip[before[1]]) subject=before[1];
+      else if(after&&!skip[after[1]]) subject=after[1];
+    }
+    var parts=[];
+    if(ordered("amigurumi")) parts.push("amigurumi");
+    if(subject) subject.split(" ").forEach(function(w){
+      if(parts.indexOf(w)<0) parts.push(w);
+    });
+    if(ordered("plush")) parts.push("plush");
+    if(ordered("toy")) parts.push("toy");
+    else if(ordered("doll")) parts.push("doll");
+    if(parts.length<2) return null;
+    var name=titleCase(parts.join(" "));
+    return {name:name,
+      label:name.charAt(0)+name.slice(1).toLowerCase(),
+      kind:(ordered("plush")||ordered("toy")||ordered("doll")||
+        ordered("stuffed"))?"plush":"custom",
+      subject:subject||"",words:parts};
+  }
+  /* an unknown product the garment dictionary never matched:
+     the first meaningful ordered phrase names it */
+  if(brief.garmentDetected===false){
+    var vague={something:1,anything:1,thing:1,stuff:1,idea:1,project:1,
+      make:1,cosy:1,cozy:1,warm:1,soft:1,cute:1,lovely:1,beautiful:1};
+    var cand="";
+    extrasOf(brief).forEach(function(extra){
+      if(cand) return;
+      var words=extra.split(" ");
+      if(vague[words[0]]) return;
+      if(["safety eyes","long ears","stuffing","bow"].indexOf(extra)>-1) return;
+      cand=extra;
+    });
+    if(cand&&cand.length>=3){
+      var cname=titleCase(cand);
+      return {name:cname,
+        label:cname.charAt(0)+cname.slice(1).toLowerCase(),
+        kind:"custom",subject:cand.split(" ").pop(),
+        words:cand.split(" ")};
+    }
+  }
+  return null;
+}
+/* An ordered extra is covered when its phrase, or every word of
+   it, is present. Identity words themselves never have to be
+   forced into materials or steps ("toy" is not a material). */
+function extraCovered(extra,text,brief){
+  var mid=missionIdentity(brief);
+  var words=String(extra||"").toLowerCase().split(/\s+/).filter(Boolean);
+  if(mid&&words.length&&words.every(function(w){
+      return mid.words.indexOf(w)>-1; })) return true;
+  var t=" "+String(text||"").toLowerCase()+" ";
+  if(extraRe(extra).test(t)) return true;
+  return words.every(function(w){
+    return new RegExp("\\b"+w+"\\b").test(t);
+  });
+}
+/* On-device content for a mission identity, woven when the
+   server cannot be used. It goes through validateContent like
+   any server reply, so every guard still applies. */
+function identityRawContent(brief,mid){
+  var colours=brief.colours||[];
+  var main=brief.mainColour||colours[0]||"";
+  var contrast=colours.filter(function(c){return c!==main;})[0]||"";
+  var mission=" "+String(brief.mission||"").toLowerCase()+" ";
+  var hasBow=/\bbow\b/.test(mission);
+  var hasSafetyEyes=/safety eyes/.test(mission);
+  var longEars=/long ears/.test(mission);
+  var sizes=(brief.sizes||["S","M","L","XL","2XL"]).map(function(s,i){
+    var h=8+i*2;
+    return {size:s,waistIn:null,hipIn:null,bustIn:null,lengthIn:null,
+      widthIn:Math.round(h*0.45),heightIn:h,depthIn:Math.round(h*0.4),
+      finishedSize:"about "+h+" inches tall"};
+  });
+  var nameLower=mid.name.toLowerCase();
+  if(mid.kind==="plush"){
+    var hook=yarnSpec(brief).hook;
+    var materials=[
+      yarnSpec(brief).name+(main?" in "+main:"")+", 2 x 100 g balls for the "+
+        (mid.subject||"toy")+(longEars?", including the long ears":"")];
+    if(contrast) materials.push(yarnSpec(brief).name+" in "+contrast+
+      ", 1 x 100 g ball"+(hasBow?" for the bow":" for the details"));
+    materials.push("Polyester stuffing, about 150 g, for a firm cuddly finish");
+    if(hasSafetyEyes)
+      materials.push("Safety eyes, 10 mm, one pair, placed before closing");
+    materials.push(hook+" crochet hook, locking stitch markers, blunt yarn needle, scissors and tape measure");
+    materials.push("Cotton floss for stitching the nose and mouth");
+    var steps=[
+      {title:"Head in rounds",
+       body:"Work the head in single crochet rounds, increasing evenly to the widest round for your size, then work even rounds so the face stays round. Mark the first stitch of every round."},
+      {title:hasSafetyEyes?"Safety eyes and stuffing":"Face and stuffing",
+       body:(hasSafetyEyes
+         ? "Place the safety eyes symmetrically on the face and click the washers on firmly, then stitch the nose and mouth with floss. "
+         : "Stitch the eyes, nose and mouth on the face with floss. ")+
+         "Stuff the head firmly with stuffing as you decrease, adding a little at a time so it stays smooth and round."},
+      {title:"Body in rounds",
+       body:"Work the body in single crochet rounds from the base upward, increasing then decreasing to shape it. Stuff the body firmly before the last decrease rounds and close neatly."},
+      {title:longEars?"Long ears":"Ears and details",
+       body:longEars
+         ? "Make two long ears, flatten each one without stuffing, and sew them to the top of the head so they fall softly either side of the face."
+         : "Make the ears and any small details for your size, shape them gently, and sew them on symmetrically."},
+      {title:"Arms and legs",
+       body:"Make two arms and two legs, stuff them lightly, flatten the tops and sew them to the body, checking the "+(mid.subject||"toy")+" sits evenly."}];
+    if(hasBow) steps.push({title:"Bow",
+      body:"Crochet a small rectangle, pinch the centre and wrap it with yarn to form the bow, then sew the bow beside one ear."});
+    steps.push({title:"Assembly and finish",
+      body:"Join the head to the body with firm, even stitches all the way around. Weave in every end twice, shape the finished "+(mid.subject||"toy")+" gently, and check the stuffing feels firm and cuddly."});
+    return {
+      productName:mid.name,garmentLabel:mid.label,
+      tagline:"Soft handmade "+nameLower+" · "+brief.skill+" friendly",
+      sizes:sizes,materials:materials,
+      fabricAmount:"About "+(contrast?"3":"2")+" x 100 g balls of "+
+        yarnSpec(brief).name+" in total, plus stuffing"+
+        (hasSafetyEyes?" and one pair of safety eyes":""),
+      cuttingLayout:["Work the head and body in rounds to the finished measurements for your size",
+        longEars?"Make two long ears, two arms and two legs":"Make the ears, arms and legs for your size",
+        hasBow?"Make the bow last and sew it beside one ear":"Shape every piece before joining"],
+      sewingSteps:steps,
+      etsyTitle:mid.name+(brief.crochet?" Crochet Pattern PDF":" Pattern PDF")+
+        " | "+brief.skill+" | Instant Download",
+      etsyDescription:"Make your own "+nameLower+" with this "+
+        brief.skill.toLowerCase()+"-friendly PDF "+
+        (brief.crochet?"crochet":"sewing")+" pattern, explained step by step.\n"+
+        "WHAT YOU RECEIVE: instant download, 4 PDF files - 10-page guide, "+
+        "A4 pattern pages, US Letter pattern pages and an A0 copy-shop pattern, no taping.\n"+
+        "DETAILS: "+[main?main+" main colour":"",contrast&&hasBow?contrast+" bow":"",
+          longEars?"long ears":"",hasSafetyEyes?"safety eyes":"",
+          "stuffing","finished toy dimensions in the guide"]
+          .filter(Boolean).join(", ")+".",
+      tags:[mid.words.slice(0,2).join(" "),
+        (mid.subject||"plush")+" plush","plush toy pattern",
+        "crochet "+(mid.subject||"toy"),"amigurumi pattern",
+        "beginner crochet",
+        "stuffed "+(mid.subject||"toy"),(mid.subject||"toy")+" toy",
+        hasSafetyEyes?"safety eyes":"handmade toy",
+        "instant download","crochet pattern pdf","diy plush",
+        "handmade toy","pattern pdf"],
+      materialsList:materials.slice(),
+      faq:[{q:"Is this a finished "+(mid.subject||"toy")+"?",
+            a:"No - this is a digital PDF pattern for you to make at home. Nothing physical is shipped."},
+           {q:"How big is the finished toy?",
+            a:"Finished toy dimensions for every size are in the guide, from about 8 inches tall upward."},
+           {q:"How do I print the pattern?",
+            a:"The pack has 4 PDF files. Print the A4 or US Letter file at 100% / Actual Size, check the 2 x 2 inch test square, then tape pages together. The A0 file prints at a copy shop - no taping."}]
+    };
+  }
+  var genericMaterials=[
+    brief.crochet
+      ? yarnSpec(brief).name+(main?" in "+main:"")+", about 2 x 100 g balls"
+      : (brief.fabric||"Cotton")+(main?" in "+main:"")+", about 0.5 m"];
+  if(contrast) genericMaterials.push((brief.crochet
+    ? yarnSpec(brief).name+" in "+contrast+", 1 x 100 g ball for the details"
+    : "Contrast fabric in "+contrast+" for the details"));
+  genericMaterials.push(brief.crochet
+    ? yarnSpec(brief).hook+" crochet hook, stitch markers, yarn needle, scissors and tape measure"
+    : "Matching thread, pins, scissors, tape measure and an iron");
+  extrasOf(brief).forEach(function(extra){
+    if(!extraCovered(extra,genericMaterials.join(" "),brief))
+      genericMaterials.push("Everything needed for the "+extra+
+        " is included in the amount above");
+  });
+  return {
+    productName:mid.name,garmentLabel:mid.label,
+    tagline:"Handmade "+nameLower+" · "+brief.skill+" friendly",
+    sizes:sizes,materials:genericMaterials,
+    fabricAmount:brief.crochet
+      ? "About 2 x 100 g balls of "+yarnSpec(brief).name+" in total"
+      : "About 0.5 m of "+String(brief.fabric||"cotton").toLowerCase()+" in total",
+    cuttingLayout:["Make each piece to the finished measurements for your size",
+      "Shape or block every piece before joining",
+      "Finish the edges neatly"],
+    sewingSteps:[
+      {title:"Make each piece",
+       body:"Make every piece of the "+nameLower+" to the finished measurements for your size, checking your work as you go."},
+      {title:"Join the pieces",
+       body:"Join the pieces firmly and evenly, checking the shape from every side before you close the last seam."},
+      {title:"Finish neatly",
+       body:"Weave in or trim every loose end, shape the finished piece gently, and check it sits beautifully."}],
+    etsyTitle:mid.name+(brief.crochet?" Crochet Pattern PDF":" Sewing Pattern PDF")+
+      " | "+brief.skill+" | Instant Download",
+    etsyDescription:"Make your own "+nameLower+" with this "+
+      brief.skill.toLowerCase()+"-friendly PDF pattern, explained step by step.\n"+
+      "WHAT YOU RECEIVE: instant download, 4 PDF files - 10-page guide, "+
+      "A4 pattern pages, US Letter pattern pages and an A0 copy-shop pattern, no taping.\n"+
+      "DETAILS: "+[main?main+" main colour":"",contrast?contrast+" details":"",
+        "finished dimensions in the guide"].filter(Boolean).join(", ")+".",
+    tags:[mid.words.join(" ")+" pattern",mid.words.join(" "),
+      "instant download",brief.crochet?"crochet pattern pdf":"sewing pattern pdf",
+      "diy pattern","handmade pattern","digital pattern","printable pattern",
+      "pattern pdf","beginner "+(brief.crochet?"crochet":"sewing")],
+    materialsList:genericMaterials.slice(),
+    faq:[{q:"Is this a finished "+nameLower+"?",
+          a:"No - this is a digital PDF pattern for you to make at home. Nothing physical is shipped."},
+         {q:"How do I print the pattern?",
+          a:"The pack has 4 PDF files. Print the A4 or US Letter file at 100% / Actual Size, check the 2 x 2 inch test square, then tape pages together. The A0 file prints at a copy shop - no taping."}]
+  };
+}
+
 /* Words that contradict the order, whoever wrote the content. */
 function contentContradiction(text, brief){
   var t=" "+String(text||"").toLowerCase()+" ", det=detailsOf(brief);
@@ -3645,6 +3888,18 @@ function contentContradiction(text, brief){
     .replace(/[-–—]/g," ")+" ";
   function ordered(re){ return re.test(mission); }
   function has(re){ return re.test(t); }
+  /* a mission identity that is not the template guess: the
+     template product, and garment body words on a plush toy,
+     contradict the order whoever wrote them */
+  var mid=missionIdentity(brief);
+  if(mid){
+    var templateLast=garmentKw(brief).split(" ").pop();
+    if(has(new RegExp("\\b"+templateLast+"\\b")))
+      return "template product not ordered";
+    if(mid.kind==="plush" &&
+       has(/\bbust\b|\bwaist\b|\bhip\b|\bsleeves?\b|\barmholes?\b|\bneckline\b|\bhem\b|\b(?:back|front|sleeve) panels?\b|\bmain panels?\b/))
+      return "garment words on a plush toy";
+  }
   if(brief.crochet && has(/\bsewing\b|\bgrainline\b|\bseam allowance\b/)) return "sewing words in a crochet make";
   if(brief.crochet && has(/\binterfacing\b|\bpocketing\b|\bbias binding\b|\bfusible\b/))
     return "sewing supplies in a crochet make";
@@ -3683,7 +3938,8 @@ function contentContradiction(text, brief){
   if(!det.lining && has(/\blining\b|\blined\b/)) return "lining not ordered";
   if(!det.laceTrim && /\blace\b/.test(t.replace(/lace-up|lace up/g," ")))
     return "lace not ordered";
-  if(!det.embroidery && has(/embroider/)) return "embroidery not ordered";
+  if(!det.embroidery && has(/embroider/) &&
+     !(mid&&mid.kind==="plush")) return "embroidery not ordered";
   if(!det.fringe && has(/fringe|tassel/)) return "fringe not ordered";
   if(!det.ribbing && !det.cuffs && !det.elasticCuffs && has(/ribbing|ribbed/)) return "ribbing not ordered";
   if(!det.scallop && has(/\bscallop/)) return "scallop not ordered";
@@ -3746,7 +4002,7 @@ function detailKeywordsPresent(text, brief){
     var re=DETAIL_KEYWORD[k];
     return !re || re.test(text);
   }) && extrasOf(brief).every(function(extra){
-    return extraRe(extra).test(text);
+    return extraCovered(extra,text,brief);
   });
 }
 /* Validate / repair AI JSON; always returns a complete content
@@ -3763,7 +4019,12 @@ function detailKeywordsPresent(text, brief){
    nothing unordered anywhere. */
 function validateContent(raw, brief){
   var base=templateContent(brief);
-  if(!raw||typeof raw!=="object") return base;
+  var mid=missionIdentity(brief);
+  if(!raw||typeof raw!=="object"){
+    /* no usable server reply: weave the mission's own product
+       on-device, never the template guess */
+    return mid ? validateContent(identityRawContent(brief,mid),brief) : base;
+  }
   var out={};
   var missionText=" "+String(brief.mission||"").toLowerCase()
     .replace(/[-–—]/g," ")+" ";
@@ -3793,9 +4054,21 @@ function validateContent(raw, brief){
   var rawLabel=(typeof raw.garmentLabel==="string"&&raw.garmentLabel.trim())
     ? raw.garmentLabel.trim() : "";
   var candidateName=rawName||rawLabel;
-  var corrected=!!candidateName && !hasWord(candidateName,templateLast) &&
+  var candidateValid=!!candidateName && !hasWord(candidateName,templateLast) &&
     sharesMissionWord(candidateName+" "+rawLabel) &&
-    !contentContradiction(candidateName,brief);
+    !contentContradiction(candidateName,brief) &&
+    /* a corrected name must still name the mission's product */
+    (!mid||!mid.subject||hasWord(candidateName,mid.subject)||
+     mid.words.some(function(w){return hasWord(candidateName,w);}));
+  var corrected=candidateValid;
+  if(mid&&!candidateValid){
+    /* the reply followed the template guess (or named nothing):
+       keep its usable body fields, but the identity is the
+       mission's product, repaired around below */
+    candidateName=mid.name;
+    rawLabel=mid.label;
+    corrected=true;
+  }
   var identityWords=[];
   if(corrected){
     wordsOf(candidateName+" "+rawLabel+" "+(brief.mission||""))
@@ -3816,7 +4089,10 @@ function validateContent(raw, brief){
   }
   if(corrected){
     out.productName=dedupeAdjacentWords(candidateName).slice(0,80);
-    out.garmentLabel=dedupeAdjacentWords(rawLabel||candidateName).slice(0,80);
+    out.garmentLabel=(rawLabel&&!hasTemplateIdentity(rawLabel)&&
+        !contentContradiction(rawLabel,brief))
+      ? dedupeAdjacentWords(rawLabel).slice(0,80)
+      : (mid?mid.label:out.productName);
   } else {
     out.productName=cleanField(raw.productName,base.productName,80);
     if(out.productName.toLowerCase().indexOf(templateLast)<0)
@@ -3830,12 +4106,16 @@ function validateContent(raw, brief){
   /* Sizes are flexible: garments carry waist/hip/bust/length,
      non-garments (plush toy, blanket, bag, home decor) carry
      finished dimensions instead - width/height/depth and a short
-     finishedSize line, never invented body measurements. The
-     numeric body fields stay as internal machinery fallbacks so
-     the pattern layout never sees NaN. */
+     finishedSize line, never invented body measurements. A
+     mission identity always carries finished dimensions: body
+     measurements a reply invents for it are dropped, not shown. */
+  var finishedIdentity=corrected&&(!!mid||
+    (Array.isArray(raw.sizes)&&raw.sizes.some(function(s){
+      return s&&(s.finishedSize||+s.widthIn||+s.heightIn||+s.depthIn);
+    })));
   out.sizes=base.sizes;
   if(Array.isArray(raw.sizes)&&raw.sizes.length){
-    var mapped=raw.sizes.map(function(s){
+    var mapped=raw.sizes.map(function(s,idx){
       if(!s||typeof s!=="object") return null;
       var d=sizeDataFor(brief,String(s.size));
       var row={size:String(s.size||"M"),waistIn:+s.waistIn||d.waist||28,
@@ -3851,6 +4131,21 @@ function validateContent(raw, brief){
       else if(row.widthIn&&(row.heightIn||row.depthIn))
         row.finishedSize=[row.widthIn,row.heightIn||row.lengthIn,row.depthIn]
           .filter(Boolean).join(" x ")+" inches";
+      if(finishedIdentity){
+        if(!row.finishedSize){
+          var fh=row.heightIn||(8+idx*2);
+          row.heightIn=fh;
+          row.widthIn=row.widthIn||Math.round(fh*0.45);
+          row.depthIn=row.depthIn||Math.round(fh*0.4);
+          row.finishedSize="about "+fh+" inches tall";
+        }
+        if(!row.heightIn){
+          var num=/(\d+(?:\.\d+)?)/.exec(row.finishedSize);
+          row.heightIn=num?+num[1]:(8+idx*2);
+        }
+        row.lengthIn=row.heightIn;
+        row.waistIn=null; row.hipIn=null; row.bustIn=null;
+      }
       if(brief.family==="blanket"&&!corrected){
         var dims=blanketDims(brief,row.size);
         row.widthIn=dims.widthIn; row.lengthIn=dims.lengthIn;
@@ -3860,6 +4155,14 @@ function validateContent(raw, brief){
       return row;
     }).filter(Boolean);
     if(mapped.length) out.sizes=mapped;
+  }
+  if(finishedIdentity&&!out.sizes.some(function(r){return !!r.finishedSize;})){
+    out.sizes=(brief.sizes||["S","M","L","XL","2XL"]).map(function(s,i){
+      var h=8+i*2;
+      return {size:s,waistIn:null,hipIn:null,bustIn:null,lengthIn:h,
+        widthIn:Math.round(h*0.45),heightIn:h,depthIn:Math.round(h*0.4),
+        finishedSize:"about "+h+" inches tall"};
+    });
   }
   function strList(v,fallback,max){
     if(!Array.isArray(v)) return fallback;
@@ -3871,7 +4174,7 @@ function validateContent(raw, brief){
      contradict the order or name the template product, then name
      every ordered detail, extra, occasion and colour that is
      still missing, so the guards pass around the real product. */
-  function missingOrdered(text){
+  function missingOrdered(text,forDescription){
     var det=detailsOf(brief), missing=[];
     DETAIL_ORDER.forEach(function(k){
       if(!det[k]) return;
@@ -3879,13 +4182,16 @@ function validateContent(raw, brief){
       if(re&&!re.test(text)) missing.push(detailLabelFor(k,det).toLowerCase());
     });
     extrasOf(brief).forEach(function(extra){
-      if(!extraRe(extra).test(text)) missing.push(extra);
+      if(!extraCovered(extra,text,brief)) missing.push(extra);
     });
     occasionWordsOf(brief).forEach(function(w){
       if(!hasWord(text,w)) missing.push(w);
     });
     if(brief.garment==="coverUp"&&!/cover up/i.test(text))
       missing.push("cover up");
+    if(forDescription&&mid&&!mid.words.every(function(w){
+        return hasWord(text,w); }))
+      missing.push(mid.name.toLowerCase());
     return missing;
   }
   function missingColours(text){
@@ -3903,14 +4209,27 @@ function validateContent(raw, brief){
     var text=kept.join(" ");
     var missing=missingOrdered(text);
     if(needColours) missing=missing.concat(missingColours(text));
+    /* ordered supplies are named as themselves, not as extra yarn */
+    var supplyLines={
+      "stuffing":"Polyester stuffing, about 150 g, for a firm cuddly finish",
+      "safety eyes":"Safety eyes, 10 mm, one pair, placed before closing"};
+    missing=missing.filter(function(m){
+      if(supplyLines[m]){ kept.push(supplyLines[m]); return false; }
+      return true;
+    });
     if(missing.length)
-      kept.push("For the "+joinList(missing)+": extra "+
-        (brief.crochet?"yarn in a matching colour"
-                      :"fabric or matching trim")+
-        " is included in the amount above, so every ordered detail is covered.");
+      kept.push("The amount above also covers the "+joinList(missing)+
+        ", so every ordered detail is included.");
     return kept;
   }
   out.materials=strList(raw.materials,base.materials,12);
+  if(mid&&mid.kind==="plush")
+    /* a garment-sized yarn amount is the template guess talking */
+    out.materials=out.materials.filter(function(line){
+      var m=/(\d+)\s*(?:-|–|to)?\s*(\d+)?\s*(?:x\s*100\s*g\s*)?balls?\b/i
+        .exec(line);
+      return !(m&&Math.max(+m[1],+(m[2]||0))>6);
+    });
   if(corrected) out.materials=repairList(out.materials,true);
   else if(contentContradiction(out.materials.join(" "),brief) ||
      !detailKeywordsPresent(out.materials.join(" "),brief) ||
@@ -3920,16 +4239,20 @@ function validateContent(raw, brief){
     out.materials=base.materials.slice();
   out.materialsList=strList(raw.materialsList,out.materials,12);
   if(contentContradiction(out.materialsList.join(" "),brief) ||
-     (corrected&&hasTemplateIdentity(out.materialsList.join(" "))))
+     (corrected&&hasTemplateIdentity(out.materialsList.join(" "))) ||
+     (corrected&&(missingOrdered(out.materialsList.join(" ")).length||
+       missingColours(out.materialsList.join(" ")).length)))
     out.materialsList=out.materials.slice();
   out.cuttingLayout=strList(raw.cuttingLayout,base.cuttingLayout,6);
   if(corrected){
     out.cuttingLayout=out.cuttingLayout.filter(function(line){
       return !contentContradiction(line,brief)&&!hasTemplateIdentity(line);
     });
-    if(!out.cuttingLayout.length) out.cuttingLayout=[
-      "Work each piece to the finished measurements for your size.",
-      "Shape or block every piece before joining, then finish the edges neatly."];
+    if(!out.cuttingLayout.length) out.cuttingLayout=mid&&mid.kind==="plush"
+      ? ["Work the head and body in rounds to the finished measurements for your size.",
+         "Make the ears, arms and legs, stuff and shape every piece before joining."]
+      : ["Work each piece to the finished measurements for your size.",
+         "Shape or block every piece before joining, then finish the edges neatly."];
   } else if(contentContradiction(out.cuttingLayout.join(" "),brief))
     out.cuttingLayout=base.cuttingLayout.slice();
   out.fabricAmount=corrected
@@ -3939,6 +4262,13 @@ function validateContent(raw, brief){
           : "Fabric amount by finished size is listed in the materials - buy a little extra to be safe",
         300)
     : base.fabricAmount;
+  if(mid&&mid.kind==="plush"){
+    var ballMatch=/(\d+)\s*(?:-|–|to)?\s*(\d+)?\s*(?:x\s*100\s*g\s*)?balls?\b/i
+      .exec(out.fabricAmount);
+    if(ballMatch&&Math.max(+ballMatch[1],+(ballMatch[2]||0))>6)
+      out.fabricAmount="About 3 x 100 g balls of "+yarnSpec(brief).name+
+        " in total, plus stuffing";
+  }
   if(Array.isArray(raw.sewingSteps)&&raw.sewingSteps.length>=3){
     out.sewingSteps=raw.sewingSteps.filter(function(s){return s&&(s.title||s.body);})
       .map(function(s){return {title:String(s.title||"Step").slice(0,90),
@@ -3949,7 +4279,8 @@ function validateContent(raw, brief){
       var t=s.title+" "+s.body;
       return !contentContradiction(t,brief)&&!hasTemplateIdentity(t);
     });
-    if(keptSteps.length<3) keptSteps=[
+    if(keptSteps.length<3)
+      keptSteps=mid ? identityRawContent(brief,mid).sewingSteps : [
       {title:"Make each piece",
        body:"Work every piece of the "+out.productName.toLowerCase()+
          " to the finished measurements for your size, counting carefully as you go."},
@@ -4015,9 +4346,16 @@ function validateContent(raw, brief){
   }
   out.etsyTitle=dedupeAdjacentWords(out.etsyTitle);
   if(corrected){
-    if(!nameWords.slice(0,2).some(function(w){
+    if(mid&&mid.subject&&!hasWord(out.etsyTitle,mid.subject))
+      out.etsyTitle=rebuiltTitle();
+    else if(!nameWords.slice(0,2).some(function(w){
         return hasWord(out.etsyTitle,w); }))
       out.etsyTitle=rebuiltTitle();
+    if(mid)
+      out.etsyTitle=dedupeAdjacentWords(out.etsyTitle
+        .replace(/\s*\|\s*for (?:women|men|kids|girls|boys)\b/gi,"")
+        .replace(/\bfor (?:women|men|kids|girls|boys)\b/gi,"")
+        .replace(/\s+\|\s*\|/g," |").replace(/\s{2,}/g," ").trim());
     out.etsyTitle=ensureTitlePart(out.etsyTitle,brief.skill);
     if(detailsOf(brief).mesh)
       out.etsyTitle=ensureTitlePart(out.etsyTitle,"mesh");
@@ -4035,17 +4373,26 @@ function validateContent(raw, brief){
     raw.etsyDescription.trim().length>80)
     ? raw.etsyDescription.trim() : "";
   if(corrected){
-    var descLines=(rawDesc||base.etsyDescription).split("\n")
+    var descSource=rawDesc||(mid
+      ? identityRawContent(brief,mid).etsyDescription
+      : base.etsyDescription);
+    var descLines=descSource.split("\n")
       .filter(function(line){
-        return !contentContradiction(line,brief)&&
-          !hasTemplateIdentity(line);
+        if(contentContradiction(line,brief)||hasTemplateIdentity(line))
+          return false;
+        if(mid&&mid.kind==="plush"){
+          var bm=/(\d+)\s*(?:-|–|to)?\s*(\d+)?\s*(?:x\s*100\s*g\s*)?balls?\b/i
+            .exec(line);
+          if(bm&&Math.max(+bm[1],+(bm[2]||0))>6) return false;
+        }
+        return true;
       });
     var desc=descLines.join("\n").trim();
     if(desc.length<80)
       desc="Make your own "+out.productName.toLowerCase()+
         " with this "+brief.skill.toLowerCase()+
         "-friendly PDF pattern, explained step by step for a lovely handmade finish.";
-    var missingDesc=missingOrdered(desc).concat(missingColours(desc));
+    var missingDesc=missingOrdered(desc,true).concat(missingColours(desc));
     if(missingDesc.length)
       desc+="\nDETAILS: "+joinList(missingDesc)+".";
     /* each ordered colour exactly once in the description */
@@ -4083,10 +4430,12 @@ function validateContent(raw, brief){
     /* the corrected identity leads; template tags only fill gaps
        and never bring the wrong product with them */
     if(Array.isArray(raw.tags)) raw.tags.forEach(pushTag);
-    identityWords.forEach(function(w){
+    if(mid) identityRawContent(brief,mid).tags.forEach(pushTag);
+    nameWords.forEach(function(w){
       if(!generic[w]){ pushTag(w+" pattern"); pushTag(w); }
     });
     extrasOf(brief).forEach(function(extra){
+      if(extraCovered(extra,"",brief)) return;
       pushTag(extra+" pattern"); pushTag(extra);
     });
     detailLabels(brief).forEach(function(l){ pushTag(l.toLowerCase()); });
@@ -4117,12 +4466,17 @@ function validateContent(raw, brief){
     if(finalizeTags([tag],brief,identity).indexOf(tag)<0) return;
     ensuredTags[tag]=true;
     if(out.tags.length<14){ out.tags.push(tag); return; }
+    /* only generic filler tags make room - a real identity tag
+       from the reply is never pushed out for an extra */
+    var filler=["pattern pdf","pdf pattern","diy pattern","handmade pattern",
+      "digital pattern","printable pattern","a0 a4 letter pdf",
+      "crochet pattern pdf","sewing pattern pdf","pdf pattern download",
+      "pattern pdf download","diy pattern pdf","easy pdf pattern"];
     for(var i=out.tags.length-1;i>=0;i--){
-      if(out.tags[i]==="instant download"||/beginner/.test(out.tags[i])||
-         ensuredTags[out.tags[i]])
-        continue;
-      out.tags[i]=tag;
-      return;
+      if(filler.indexOf(out.tags[i])>-1&&!ensuredTags[out.tags[i]]){
+        out.tags[i]=tag;
+        return;
+      }
     }
   }
   if(corrected){
@@ -4131,9 +4485,10 @@ function validateContent(raw, brief){
         ensureTag(w+" pattern");
     });
     extrasOf(brief).forEach(function(extra){
+      if(extraCovered(extra,"",brief)) return;
       var now=" "+out.tags.join(" ")+" ";
       var covered=wordsOf(extra).some(function(w){return hasWord(now,w);});
-      if(!covered) ensureTag(extra+" pattern");
+      if(!covered) ensureTag(extra);
     });
   }
   ["pattern pdf","pdf pattern","diy pattern","handmade pattern",
@@ -4163,6 +4518,28 @@ function validateContent(raw, brief){
   }
   out.garmentKw=corrected?out.garmentLabel.toLowerCase():base.garmentKw;
   out.quantityRows=base.quantityRows;
+  if(finishedIdentity){
+    /* amounts for the finished product itself, never the
+       template garment's yarn or fabric quantity */
+    var amountText=out.fabricAmount+" "+out.materials.join(" ");
+    var ballsFound=/(\d+)\s*(?:x\s*100\s*g\s*)?balls?\b/i.exec(amountText);
+    var ballsTotal=ballsFound?Math.min(6,Math.max(1,+ballsFound[1])):0;
+    out.quantityRows=out.sizes.map(function(r,i){
+      if(brief.crochet){
+        var balls=ballsTotal||
+          Math.max(1,Math.min(6,Math.round((r.heightIn||12)/5)));
+        var spec=yarnSpec(brief);
+        return {size:r.size,needM:balls*spec.metresPerBall,
+          yarnM:balls*spec.metresPerBall,yarnG:balls*100,balls:balls,
+          label:balls+(balls===1?" ball":" balls")};
+      }
+      var metresMatch=/(\d+(?:\.\d+)?)\s*m\b/i.exec(amountText);
+      var fabricM=metresMatch?Math.min(3,Math.max(0.2,+metresMatch[1])):0.5;
+      return {size:r.size,fabricM:fabricM,
+        fabricYd:Math.round(fabricM*1.094*10)/10,
+        label:fabricM.toFixed(1)+" m"};
+    });
+  }
   if(corrected){
     /* the pack record carries the corrected identity too, so My
        Packs and the guide agree with the listing */
@@ -4763,8 +5140,71 @@ function patternLayout(brief, content){
     det.darts&&!det.smocked?"Dart marks shown":null,
     det.slit?(det.slitType||"Side slit")+" mark shown":null,
     det.gathers?"Gathering line at waist":null].filter(Boolean).join(" · ");
+  /* a corrected finished identity gets its own pieces - a plush
+     toy is head, body, ears, arms and legs, never garment panels */
+  var midLayout=missionIdentity(brief);
+  var correctedFinished=!!(content&&content.correctedIdentity&&
+    (midLayout||sizes.some(function(r){return !!r.finishedSize;})));
 
-  if(brief.crochet && isGranny(brief)){
+  if(correctedFinished){
+    var maxH=(maxS&&maxS.heightIn)||12;
+    var missionLower=String(brief.mission||"").toLowerCase();
+    var toyLike=(midLayout&&midLayout.kind==="plush")||
+      /plush|amigurumi|stuffed|\btoy\b|\bdoll\b/i.test(content.productName||"");
+    var toyPanel=function(name,cut,w,h,note){
+      return piece(name,cut,panelOutline(w,h),
+        {single:true,noNotch:true,labelX:0.6,
+         labelY:Math.min(h-0.6,2.6),note:note||""});
+    };
+    var items;
+    if(toyLike){
+      items=[
+        piece("HEAD","Make 1 - work in rounds, stuff firmly",
+          circleOutline(Math.max(2.2,maxH*0.19)),
+          {single:true,noNotch:true,labelX:maxH*0.19-0.8,
+           labelY:maxH*0.19+0.3,
+           note:/safety eyes/.test(missionLower)
+             ? "Safety eyes placed before closing"
+             : "Embroider the face before closing"}),
+        toyPanel("BODY","Make 1 - work in rounds, stuff firmly",
+          Math.max(3.4,maxH*0.42),Math.max(4,maxH*0.45),
+          "Stuff firmly, close neatly"),
+        toyPanel(/long ears/.test(missionLower)?"LONG EARS":"EARS",
+          "Make 2 - flatten, do not stuff",
+          Math.max(1.6,maxH*0.15),
+          /long ears/.test(missionLower)?Math.max(4,maxH*0.42)
+            :Math.max(2.4,maxH*0.25),
+          "Sew to the top of the head"),
+        toyPanel("ARMS","Make 2 - stuff lightly",
+          Math.max(1.6,maxH*0.16),Math.max(3,maxH*0.3),
+          "Flatten tops, sew to body"),
+        toyPanel("LEGS","Make 2 - stuff lightly",
+          Math.max(1.8,maxH*0.18),Math.max(3.2,maxH*0.32),
+          "Check the toy sits evenly")];
+      if(/\bbow\b/.test(missionLower))
+        items.push(toyPanel("BOW","Make 1 - pinch and wrap centre",
+          Math.max(2.6,maxH*0.26),Math.max(1.6,maxH*0.16),
+          "Sew beside one ear"));
+    } else {
+      var fw=(maxS&&maxS.widthIn)||8, fh=(maxS&&maxS.heightIn)||10;
+      items=[
+        toyPanel("MAIN PIECE","Make 1 - to finished measurements",
+          Math.max(4,fw),Math.max(4,fh),"Finished measurements in the guide"),
+        toyPanel("SECOND PIECE","Make 1 - mirror if needed",
+          Math.max(3,fw*0.8),Math.max(3,fh*0.8),
+          "Shape before joining")];
+    }
+    var cr1=row(items.slice(0,2),1.3);
+    sheetW=cr1.width; sheetH=cr1.y+0.4;
+    if(items.length>2){
+      var cr2=row(items.slice(2,5),cr1.y);
+      sheetW=Math.max(sheetW,cr2.width); sheetH=cr2.y+0.4;
+      if(items.length>5){
+        var cr3=row(items.slice(5),cr2.y);
+        sheetW=Math.max(sheetW,cr3.width); sheetH=cr3.y+0.4;
+      }
+    }
+  } else if(brief.crochet && isGranny(brief)){
     if(brief.garment==="cardigan"){
       var bk=place(piece("BACK PANEL","12 squares - 4 wide x 3 tall",gridOutline(4,3,3.4),
         {grid:{cols:4,rows:3},note:"Join squares with flat seams"}),0.8,1.3);
@@ -5111,7 +5551,10 @@ function patternLayout(brief, content){
   /* ---- detail pieces, appended in tidy rows under the main pieces.
      Only ordered details get a piece. ---- */
   var extras=[];
-  function extra(p){ if(!included[p.name]) extras.push(p); }
+  function extra(p){
+    if(correctedFinished) return;
+    if(!included[p.name]) extras.push(p);
+  }
   if(det.collar)
     extra(piece("COLLAR",brief.crochet?"Work band - smaller hook":"Cut 2 + interfacing",collarOutline,
       {grainX:4,labelX:1.4,labelY:2.5,note:det.collarType||"Collar"}));
@@ -5320,7 +5763,7 @@ function drawPiece(page, p, brief, content){
 function drawPatternSheet(page, brief, content, layout){
   page.text(content.productName.toUpperCase()+"  -  SIZES "+brief.sizesLabel.replace("–","-"),
     0.8*IN, 0.58*IN, {size:13,font:"helvb",color:"#4a1030"});
-  page.text(isCrochetTop(brief)
+  page.text(brief.crochet
     ? "Work to the measurements for your size. Print at 100% / Actual Size and check the test square first."
     : "Seam allowance included. Print at 100% / Actual Size. Check the test square before cutting.",
     0.8*IN, 0.86*IN, {size:8.5,color:"#666666"});
@@ -5551,7 +5994,7 @@ function buildA0Pdf(brief, content, layout){
     page.text(content.productName.toUpperCase()+"  -  A0 COPY-SHOP PATTERN  -  SIZES "+brief.sizesLabel.replace("–","-"),
       margin,margin-14,{size:15,font:"helvb",color:"#4a1030"});
     page.text("Sheet "+(si+1)+" of "+sheets.length+"  ·  Print at 100% / Actual Size on A0  ·  "+
-      (isCrochetTop(brief)?"Work to your size measurements":"Seam allowance included"),
+      (brief.crochet?"Work to your size measurements":"Seam allowance included"),
       PW-margin,margin-14,{size:10.5,color:"#666666",align:"right"});
     placements.forEach(function(pl){
       page.save();
@@ -5600,6 +6043,9 @@ function buildGuidePdf(brief, content, layout, images){
   var W=595.28,H=841.89,m=50;
   var crochet=!!brief.crochet;
   var crochetTop=crochet && isCrochetTop(brief);
+  var midGuide=missionIdentity(brief);
+  var correctedGuide=!!(content.correctedIdentity&&
+    (midGuide||content.sizes.some(function(r){return !!r.finishedSize;})));
   var kind=crochet?"CROCHET PATTERN":"SEWING PATTERN";
   var ink="#3d2432", rose="#c93a68", soft="#fdf0f4", cream="#fff8f1";
   var a0Count=a0SheetCountForLayout(layout,content);
@@ -5682,7 +6128,9 @@ function buildGuidePdf(brief, content, layout, images){
   /* ---------- 01 / read first ---------- */
   var detG=detailsOf(brief);
   var s=innerPage("01 / READ FIRST","Your project at a glance"), p=s.page, y=s.y;
-  y=p.para(crochetTop
+  y=p.para(correctedGuide
+    ? "Work each piece to the finished measurements for your size, stuff and shape it as you go, then join everything firmly. The finished "+content.productName.toLowerCase()+" will sit beautifully."
+    : crochetTop
     ? "Work the front panel and cups first, then add the neck strap and back ties and finish with a neat edging. The straps adjust the fit, so try the top on before the final edging."
     : isGranny(brief)
     ? "Make the squares one at a time, join them into panels, then finish the edges. The same arrangement is used for every size - larger sizes simply use bigger squares."
@@ -5693,7 +6141,7 @@ function buildGuidePdf(brief, content, layout, images){
   var cols1=[170,120,205];
   y=tableRow(p,cols1,["Part","How many","Notes"],y,true);
   var parts;
-  if(isGranny(brief) && brief.garment==="cardigan"){
+  if(!correctedGuide&&isGranny(brief) && brief.garment==="cardigan"){
     parts=[
       ["Back panel","12 squares","4 wide x 3 tall"],
       ["Front panels","6 squares each","2 wide x 3 tall, open front"],
@@ -5718,16 +6166,19 @@ function buildGuidePdf(brief, content, layout, images){
   y+=14;
   y=heading(p,"How to use this guide",y);
   y=bullets(p,[
-    "Choose your fit: next page. Materials: the page after.",
+    correctedGuide?"Finished sizes: next page. Materials: the page after."
+      :"Choose your fit: next page. Materials: the page after.",
     "Techniques are explained in plain words before the steps begin.",
-    crochetTop?"Make one gauge swatch first. Check the size, drape and colour before you start the front panel."
+    correctedGuide?"Make one gauge swatch first. Check the stitch size before you start the first piece."
+    :crochetTop?"Make one gauge swatch first. Check the size, drape and colour before you start the front panel."
     :isGranny(brief)?"Make one test square first. Check the size, drape and colours before making them all."
     :crochet?"Make one gauge swatch first. Check the size and drape before you start the first panel."
            :"Sew a quick test version in inexpensive fabric first, especially for your first make.",
     "The written measurements are your best friend - check them as you go."
   ],y);
   /* ---------- 02 / choose your fit ---------- */
-  s=innerPage("02 / CHOOSE YOUR FIT","Size & measurement guide"); p=s.page; y=s.y;
+  s=innerPage(correctedGuide?"02 / FINISHED SIZES":"02 / CHOOSE YOUR FIT",
+    "Size & measurement guide"); p=s.page; y=s.y;
   var dimG=(GARMENTS[brief.garment]||{}).dim||"apparel";
   /* a corrected non-garment carries finished dimensions, never a
      waist/hip/bust table for a plush toy */
@@ -5800,6 +6251,10 @@ function buildGuidePdf(brief, content, layout, images){
     "Make one gauge swatch with your yarn and hook, wash it gently and block it flat. Measure the middle 4 inches - this is your gauge.",
     "Too small? Try a bigger hook. Too big? Try a smaller hook. Do not stretch hard to reach the size.",
     "Measure the fullest part of your bust and choose the cup coverage you like; the neck strap and back ties adjust the final fit."
+  ]:correctedGuide?[
+    "Make one gauge swatch with your yarn and hook, wash it gently and block it flat. Measure the middle 4 inches - this is your gauge.",
+    "Too small? Try a bigger hook. Too big? Try a smaller hook. Do not stretch hard to reach the size.",
+    "Stuff and shape every piece to the finished measurements for your size before joining - shaping is where the character comes from."
   ]:crochet?[
     "Make one gauge swatch with your yarn and hook, wash it gently and block it flat. Measure the middle 4 inches - this is your gauge.",
     "Too small? Try a bigger hook. Too big? Try a smaller hook. Do not stretch hard to reach the size.",
@@ -5824,7 +6279,7 @@ function buildGuidePdf(brief, content, layout, images){
     var colourBullets=[];
     if(brief.colourLabel)
       colourBullets.push("Colour palette: "+brief.colourLabel.toLowerCase()+".");
-    if(brief.colourDistribution)
+    if(brief.colourDistribution&&!correctedGuide)
       colourBullets.push(brief.colourDistribution+".");
     if(detG.flowers)
       colourBullets.push(brief.flowerColours&&brief.flowerColours.length
@@ -5915,7 +6370,9 @@ function buildGuidePdf(brief, content, layout, images){
     y=tableRow(p,cols3,r,y,false);
   });
   y+=14;
-  y=p.para(crochetTop
+  y=p.para(correctedGuide&&crochet
+    ? "The loop on your hook never counts as a stitch. Count your stitches at the end of each row or round, and stuff and shape every piece before joining."
+    : crochetTop
     ? "The loop on your hook never counts as a stitch. Count your stitches at the end of each row, and use stitch markers at the cup shaping so both cups match."
     : crochet
     ? "The loop on your hook never counts as a stitch. Count your stitches at the end of each row or round, and block every panel before joining."
@@ -5924,7 +6381,7 @@ function buildGuidePdf(brief, content, layout, images){
   if(crochet){
     y=heading(p,"Your gauge swatch",y);
     y=bullets(p,[
-      "One blocked gauge swatch is your size check for the whole make - measure it before you start the first panel.",
+      "One blocked gauge swatch is your size check for the whole make - measure it before you start the first "+(correctedGuide?"piece":"panel")+".",
       "Write your swatch size and hook here in pencil, so your next make starts exactly right."
     ],y);
   } else {
@@ -5937,11 +6394,11 @@ function buildGuidePdf(brief, content, layout, images){
   }
 
   /* ---------- 05 / your plan ---------- */
-  s=innerPage("05 / YOUR PLAN",crochetTop?"Pieces & arrangement":crochet?"Panels & arrangement":"Cutting layout"); p=s.page; y=s.y;
+  s=innerPage("05 / YOUR PLAN",(crochetTop||correctedGuide)?"Pieces & arrangement":crochet?"Panels & arrangement":"Cutting layout"); p=s.page; y=s.y;
   y=bullets(p,content.cuttingLayout,y,content.cuttingLayout.length>4?10.4:11.5)+10;
   var boxY=y+4, boxH=Math.max(200,Math.min(300,H-190-boxY)), boxW=W-m*2;
   p.setFill("#ffffff"); p.setStroke("#f0d5df",1,[]); p.rect(m,boxY,boxW,boxH,"both");
-  p.text((crochetTop?"PIECES":crochet?"PANELS":"PATTERN PIECES")+" - "+brief.sizesLabel.replace("–","-"),m+16,boxY+26,{size:10.5,font:"helvb",color:"#9a7a8a"});
+  p.text(((crochetTop||correctedGuide)?"PIECES":crochet?"PANELS":"PATTERN PIECES")+" - "+brief.sizesLabel.replace("–","-"),m+16,boxY+26,{size:10.5,font:"helvb",color:"#9a7a8a"});
   var scale=Math.min((boxW-40)/(layout.sheetW*IN),(boxH-56)/(layout.sheetH*IN));
   var ox=m+(boxW-layout.sheetW*IN*scale)/2, oy=boxY+40;
   layout.pieces.forEach(function(piece){
@@ -5971,7 +6428,9 @@ function buildGuidePdf(brief, content, layout, images){
       {size:Math.max(6.5,Math.min(10,b.w*scale*2.2)),font:"helvb",color:"#4a2438",align:"center"});
   });
   y=boxY+boxH+24;
-  p.para(crochetTop
+  p.para(correctedGuide
+    ? "Lay all your pieces out before joining and check the arrangement once more. Moving one piece now is easy - later, not so much."
+    : crochetTop
     ? "Lay the front panel, neck strap and back ties flat and check the strap lengths against your body before the final edging."
     : crochet
     ? "Lay all your panels out before joining and check the measurements once more. Moving one panel now is easy - later, not so much."
@@ -6005,7 +6464,10 @@ function buildGuidePdf(brief, content, layout, images){
   s=drawSteps("07 / STEP BY STEP","Keep going — you are doing well",split,steps.length);
   p=s.page; y=s.y+6;
   y=heading(p,crochetTop?"Fit check before edging":"Assembly check",y);
-  y=bullets(p,crochetTop?[
+  y=bullets(p,correctedGuide?[
+    "Lay every piece out and check the arrangement and measurements before the final joins.",
+    "Join firmly and evenly, then check the shape from every side."
+  ]:crochetTop?[
     "Lay the front panel flat and check both cups match before the straps go on.",
     "Try the top on with the neck strap and back ties pinned in place, then work the edging."
   ]:crochet?[
@@ -6020,6 +6482,13 @@ function buildGuidePdf(brief, content, layout, images){
   y=bullets(p,crochetTop?[
     "Block the front panel and cups gently to their measurements and let them dry completely.",
     "Check the neck strap and back ties feel secure where they join the cups and side edges.",
+    "Weave in every end twice, in two directions. Do not rely on a single knot.",
+    "Wash gently in cool water and dry flat in the shade to keep the colour lovely."
+  ]:correctedGuide?[
+    "Check every join is firm and even, and shape the finished piece gently with your hands.",
+    /safety eyes/i.test(String(brief.mission||""))
+      ? "Check the safety eyes are clicked on firmly and sit symmetrically."
+      : "Check the face details sit symmetrically.",
     "Weave in every end twice, in two directions. Do not rely on a single knot.",
     "Wash gently in cool water and dry flat in the shade to keep the colour lovely."
   ]:crochet?[
@@ -6037,7 +6506,9 @@ function buildGuidePdf(brief, content, layout, images){
   y=heading(p,"Make it yours",y);
   y=bullets(p,[
     "Work it in a contrast colour next time, or keep one calm colour for a quiet look.",
-    "Lengthen or shorten at the hem line before you begin - keep the measurements even on both sides."
+    correctedGuide
+      ? "Make it bigger or smaller next time by changing your yarn or hook size, keeping every piece in proportion."
+      : "Lengthen or shorten at the hem line before you begin - keep the measurements even on both sides."
   ],y)+14;
   if(imgNames.length>1){
     drawImageSmart(p,imgNames[1],images[1].w,images[1].h,m,y,W-m*2,210);
@@ -6621,6 +7092,9 @@ function adaptiveFieldsFor(brief){
     fields.push({id:"yarn",label:"Yarn",options:YARNS.slice(),value:brief.fabric});
   else
     fields.push({id:"fabric",label:"Fabric",options:FABRICS.slice(),value:brief.fabric});
+  /* a plush toy or other mission identity has no garment length
+     or sleeves to choose */
+  if(missionIdentity(brief)) return fields;
   if(!g.noLength){
     var lengths={pants:["Cropped","Regular length","Full length"],
       dress:["Mini","Midi","Maxi"],skirt:["Mini","Midi","Maxi"],
@@ -6662,13 +7136,16 @@ function adaptiveFieldsFor(brief){
 function updateDetected(forceRender){
   var brief=previewBrief();
   var mission=$("missionInput").value.trim();
+  var midChip=mission?missionIdentity(brief):null;
   var chipDetails=detailLabels(brief).filter(function(l){
     return l.toLowerCase()!==String(brief.sleeve||"").toLowerCase() &&
       l.toLowerCase()!==String(brief.length||"").toLowerCase();
   }).slice(0,3);
   $("detectChip").textContent=mission
-    ? "✦ "+brief.craft+" · "+brief.garmentLabel+" · "+brief.fabric+
-      (brief.sleeve?" · "+brief.sleeve:"")+(brief.length?" · "+brief.length:"")+
+    ? "✦ "+brief.craft+" · "+(midChip?midChip.label:brief.garmentLabel)+
+      " · "+brief.fabric+
+      (!midChip&&brief.sleeve?" · "+brief.sleeve:"")+
+      (!midChip&&brief.length?" · "+brief.length:"")+
       (chipDetails.length?" · "+chipDetails.join(" · "):"")+
       (brief.colourLabel?" · "+brief.colourLabel:"")
     : "✦ Amora will detect sewing or crochet as you type";
@@ -6680,7 +7157,9 @@ function updateDetected(forceRender){
     if(f.id==="sleeve") state.sleeveChoice=f.value;
     if(f.id==="length") state.lengthChoice=f.value;
   });
-  var key=brief.craft+"|"+brief.garment+"|"+fields.map(function(f){return f.id;}).join(",");
+  var key=brief.craft+"|"+brief.garment+"|"+
+    (midChip?midChip.name:"")+"|"+
+    fields.map(function(f){return f.id;}).join(",");
   if(!forceRender && key===lastAdaptiveKey){
     /* same fields: just refresh values without stealing focus */
     fields.forEach(function(f){
@@ -6983,6 +7462,9 @@ function listingField(name,countText,bodyHtml,copyValue,boxClass){
 }
 function guidePreviewPages(brief,content,cover){
   var layout=patternLayout(brief,content);
+  var correctedPreview=!!(content.correctedIdentity&&
+    (missionIdentity(brief)||
+     content.sizes.some(function(r){return !!r.finishedSize;})));
   var half=Math.ceil(content.sewingSteps.length/2);
   function stepList(list,from){
     return list.map(function(st,i){return (from+i+1)+". "+st.title;}).join("\n");
@@ -6995,7 +7477,8 @@ function guidePreviewPages(brief,content,cover){
        (cover?"\n\nYour selected photo is the guide cover.":"")},
     {kicker:"01 / Read first",title:"Your project at a glance",
      body:"Guide book, A4 pattern, US Letter pattern and an A0 pattern ("+a0Phrase(a0SheetCountForLayout(layout,content))+", no taping) — everything in one ZIP."},
-    {kicker:"02 / Choose your fit",title:"Size & measurement guide",
+    {kicker:correctedPreview?"02 / Finished sizes":"02 / Choose your fit",
+     title:"Size & measurement guide",
      body:content.sizes.map(function(r,i){
        var q=(content.quantityRows||[])[i];
        var dim=(GARMENTS[brief.garment]||{}).dim||"apparel";
@@ -7015,14 +7498,15 @@ function guidePreviewPages(brief,content,cover){
     {kicker:"04 / Technique desk",title:brief.crochet?"Read the crochet words":"Good to know before you sew",
      body:brief.crochet?"Every stitch explained in plain words, plus your gauge swatch check."
        :"Grainline, notches, seam allowance — and the 2 x 2 inch test square to check your print scale."},
-    {kicker:"05 / Your plan",title:isCrochetTop(brief)?"Pieces & arrangement":brief.crochet?"Panels & arrangement":"Cutting layout",
+    {kicker:"05 / Your plan",title:(isCrochetTop(brief)||correctedPreview)?"Pieces & arrangement":brief.crochet?"Panels & arrangement":"Cutting layout",
      body:layout.pieces.map(function(pc){return "• "+pc.name+" — "+pc.cut;}).join("\n")},
     {kicker:"06 / Step by step",title:brief.crochet?"Make it, piece by piece":"Sew it, step by step",
      body:stepList(content.sewingSteps.slice(0,half),0)},
     {kicker:"07 / Step by step",title:"Keep going — you are doing well",
      body:stepList(content.sewingSteps.slice(half),half)},
     {kicker:"08 / Finishing",title:"Finishing & care",
-     body:(brief.crochet?"Blocking, weaving in ends":"Final press, fit check")+
+     body:(correctedPreview?"Shaping, stuffing and weaving in ends"
+       :brief.crochet?"Blocking, weaving in ends":"Final press, fit check")+
        ", care notes and ideas to make the design your own."},
     {kicker:"09 / Quick answers",title:"Questions & thank you",
      body:content.faq.slice(0,4).map(function(f){return "Q: "+f.q;}).join("\n")}
@@ -7282,6 +7766,11 @@ function guideImages(){
 /* ---------- optional private server (invisible) ---------- */
 function serverPrompt(brief){
   var det=detailsOf(brief);
+  var mid=missionIdentity(brief);
+  var templateLast=garmentKw(brief).split(" ").pop();
+  var promptExtras=extrasOf(brief).filter(function(extra){
+    return !extraCovered(extra,"",brief);
+  });
   return "You are Amora Loom, an expert "+(brief.crochet?"crochet":"sewing")+
     "-pattern designer and Etsy SEO writer with a "+TONES[state.tone].name.toLowerCase()+" voice. "+
     "The MISSION below is the truth. Understand ANY product it asks for - a garment, "+
@@ -7298,14 +7787,32 @@ function serverPrompt(brief){
     '"materialsList":[string],"faq":[{"q":string,"a":string}]}\n'+
     "MISSION (the truth - trust this over every guess below): "+
     (brief.mission||brief.productName)+
-    "\nTemplate guess (may be wrong): "+brief.garmentLabel+
-    " (\""+brief.productName+"\", "+brief.craft+", for "+audienceOf(brief)+
-    "). Trust the mission. If the mission describes a different product than "+
-    "this guess, CORRECT productName and garmentLabel to the mission's real "+
-    "product - for example a crochet amigurumi bunny plush toy is a plush toy, "+
-    "never a cardigan, and no cardigan, sleeve, waist or body-measurement words "+
-    "may appear for it. The mission's identity words must appear in the "+
-    "productName, the title, the tags and the description."+
+    (mid
+      ? "\nPRODUCT IDENTITY (read from the mission, not a guess): "+mid.name+
+        ". productName must be exactly \""+mid.name+"\" and garmentLabel \""+
+        mid.label+"\". There is no garment template for this order: never "+
+        "mention "+templateLast+", buttons, bust, waist, hip, sleeves, "+
+        "armholes, neckline or hem, and never give body measurements. "+
+        (mid.kind==="plush"
+          ? "It is a stuffed toy worked in rounds: materials and steps must "+
+            "include stuffing"+(/safety eyes/i.test(brief.mission||"")
+              ? ", safety eyes placed before closing":"")+
+            (/long ears/i.test(brief.mission||"")?", long ears":"")+
+            (/\bbow\b/i.test(brief.mission||"")?", the bow":"")+
+            ", and finished toy dimensions for every size. Tags must be "+
+            mid.words.join("/")+" tags, never garment tags."
+          : "Give finished dimensions for every size, and tags for this "+
+            "product, never garment tags.")+
+        " The identity words must appear in the productName, the title, "+
+        "the tags and the description."
+      : "\nTemplate guess (may be wrong): "+brief.garmentLabel+
+        " (\""+brief.productName+"\", "+brief.craft+", for "+audienceOf(brief)+
+        "). Trust the mission. If the mission describes a different product than "+
+        "this guess, CORRECT productName and garmentLabel to the mission's real "+
+        "product - for example a crochet amigurumi bunny plush toy is a plush toy, "+
+        "never a cardigan, and no cardigan, sleeve, waist or body-measurement words "+
+        "may appear for it. The mission's identity words must appear in the "+
+        "productName, the title, the tags and the description.")+
     "\nSizes chosen: "+brief.sizes.join(", ")+
     ". For a garment, give waistIn, hipIn, bustIn and lengthIn for every size. "+
     "For a non-garment (plush toy, blanket, bag, home decor), treat these as "+
@@ -7314,25 +7821,34 @@ function serverPrompt(brief){
     "waistIn, hipIn and bustIn to null, and never invent body measurements."+
     "\nSkill: "+brief.skill+
     "\n"+(brief.crochet?"Yarn: ":"Fabric: ")+brief.fabric+
-    (brief.lengthOrdered&&brief.length
+    (mid
+      ? "\nNo garment length and no sleeves: the sizes above are finished-size "+
+        "options only. Every size row must carry widthIn, heightIn, depthIn "+
+        "and a finishedSize line, with waistIn, hipIn and bustIn set to null."
+      : "")+
+    (!mid&&brief.lengthOrdered&&brief.length
       ?"\nLength: "+brief.length+" - finished length "+effectiveLengthIn(brief)+
        " inches for every size (sleeve length is not garment length). "+
        "This only applies if the mission's product is a garment with a length; "+
        "ignore it for a non-garment or when the length word belongs to a detail "+
        "(long ears are not a long garment)"
+      :mid?""
       :"\nNo length was ordered: finished length is "+effectiveLengthIn(brief)+
        " inches for a garment - never call it mini, midi or maxi unless the mission does")+
-    (brief.sleeveOrdered&&brief.sleeve
+    (mid?""
+      :brief.sleeveOrdered&&brief.sleeve
       ?"\nSleeves: "+brief.sleeve+" (only if the mission's product really has sleeves)"
       :"\nNo sleeve length was ordered: never advertise short sleeves or long sleeves")+
     (brief.colourLabel?"\nColours: "+brief.colourLabel+
+      ((brief.colours||[]).length
+        ? " ("+brief.colours.join(", ")+")" : "")+
       " - name each ordered colour exactly once in the description DETAILS "+
       "and once in materials, in the role the mission gives it "+
       "(a cream bunny with a pink bow is mainly cream, not mainly pink)":"")+
-    (brief.colourDistribution?"\nTemplate colour guess (may be wrong - the mission's colour roles win): "+
+    (brief.colourDistribution&&!mid?"\nTemplate colour guess (may be wrong - the mission's colour roles win): "+
       brief.colourDistribution:"")+
-    (extrasOf(brief).length?"\nOrdered details that MUST appear in materials, steps and description DETAILS: "+
-      extrasOf(brief).join(", "):"")+
+    (promptExtras.length?"\nOrdered details that MUST appear in materials, steps and description DETAILS: "+
+      promptExtras.join(", "):"")+
     "\nStyle words: "+(brief.styles.join(", ")||"none")+
     (brief.shopName?"\nShop: "+brief.shopName:"")+
     "\nThe title must be at most 140 characters and end with Instant Download, "+
@@ -7366,43 +7882,134 @@ function serverPrompt(brief){
        "zigzag for sewing) and name the mesh in materials, description and tags."
       :"")+
     (brief.crochet
-      ?"\nThis is a crochet make: never mention sewing, grainline, seam allowance, interfacing, pocketing cotton or bias binding. Crochet pockets and cuffs are yarn panels and ribbed cuffs worked with a smaller hook. "+
-        (isGranny(brief)
-          ?"It is built from granny squares joined into panels."
-          :"Use the real construction for the mission's product: shaped panels worked to measurements for garments, worked in rounds with stuffing and safety eyes for an amigurumi plush, rows or rounds for a blanket - no granny squares unless listed.")+
-        " Template yarn guess (may be wrong for a non-garment - estimate the real amount for the mission's product): "+fabricAmountFor(brief)+"."
+      ?"\nThis is a crochet make: never mention sewing, grainline, seam allowance, interfacing, pocketing cotton or bias binding. "+
+        (mid
+          ? (mid.kind==="plush"
+              ? "Work the head, body, ears, arms and legs in rounds, stuff firmly, "+
+                "place the safety eyes before closing, and join every piece firmly. "+
+                "Estimate the real yarn amount for this finished toy (a few 100 g balls, "+
+                "never a garment-sized amount) and state it in materials and fabricAmount."
+              : "Use the real construction for this product and estimate the real "+
+                "yarn amount for its finished dimensions.")
+          : "Crochet pockets and cuffs are yarn panels and ribbed cuffs worked with a smaller hook. "+
+            (isGranny(brief)
+              ?"It is built from granny squares joined into panels."
+              :"Use the real construction for the mission's product: shaped panels worked to measurements for garments, worked in rounds with stuffing and safety eyes for an amigurumi plush, rows or rounds for a blanket - no granny squares unless listed.")+
+            " Template yarn guess (may be wrong for a non-garment - estimate the real amount for the mission's product): "+fabricAmountFor(brief)+".")
       :"\nThis is a sewing make: never mention crochet, yarn, hooks or granny squares. "+
        "Use the real construction for the mission's product, with the pieces, stuffing, hardware or lining that product really needs and nothing it does not.")+
-    (isCrochetTop(brief)
+    (!mid&&isCrochetTop(brief)
       ?"\nIf the mission really is this crochet top, it has a shaped front panel and cups, a neck strap, tie-back straps, "+
         "edging and blocking - never a cardigan, blouse or tunic."
       :"")+
-    "\nThe pack includes 4 PDF files: a 10-page guide book, A4 and US Letter print-at-home "+
-    "pattern pages and an A0 pattern ("+a0Phrase(a0SheetCount(brief))+", no taping), with a "+
-    "2x2 inch test square. Say so in the description - never claim one A0 sheet unless that "+
-    "is the count given.";
+    (mid
+      ? "\nThe pack includes 4 PDF files: a 10-page guide book, A4 and US Letter "+
+        "print-at-home pattern pages and an A0 copy-shop pattern, no taping, with a "+
+        "2x2 inch test square. Say so in the description, without stating a "+
+        "number of A0 sheets."
+      : "\nThe pack includes 4 PDF files: a 10-page guide book, A4 and US Letter print-at-home "+
+        "pattern pages and an A0 pattern ("+a0Phrase(a0SheetCount(brief))+", no taping), with a "+
+        "2x2 inch test square. Say so in the description - never claim one A0 sheet unless that "+
+        "is the count given.");
 }
-function callServer(brief){
-  if(!SERVER.endpoint) return Promise.resolve(null);
+/* The brief sent to the server carries the mission identity,
+   never the template guess it replaced - a server that reads
+   the brief instead of the prompt must still see the bunny. */
+function serverBrief(brief){
+  var mid=missionIdentity(brief);
+  if(!mid) return brief;
+  var copy={};
+  Object.keys(brief).forEach(function(k){ copy[k]=brief[k]; });
+  copy.productName=mid.name;
+  copy.garmentLabel=mid.label;
+  copy.noun=mid.name;
+  copy.kw=mid.name.toLowerCase();
+  copy.garment="custom";
+  copy.family=mid.kind;
+  copy.audience="anyone";
+  copy.sleeve=""; copy.length="";
+  copy.sleeveOrdered=false; copy.lengthOrdered=false;
+  return copy;
+}
+/* Unwrap whatever shape the server returns - the pattern object
+   itself, a wrapped or stringified copy, a text field, or a
+   model candidates/choices envelope. Anything without pattern
+   fields is a failure with a reason, never a silent template. */
+function unwrapServerReply(data){
+  var cur=data, depth=0;
+  while(cur&&depth<8){
+    depth++;
+    if(typeof cur==="string"){
+      var t=cur.replace(/```json|```/g,"").trim();
+      var a=t.indexOf("{"), b=t.lastIndexOf("}");
+      if(a<0||b<=a)
+        throw new Error("the reply was not readable pattern data");
+      try{ cur=JSON.parse(t.slice(a,b+1)); }
+      catch(e){ throw new Error("the reply was not readable pattern data"); }
+      continue;
+    }
+    if(typeof cur!=="object") break;
+    if(cur.productName||cur.garmentLabel||cur.etsyTitle||
+       cur.sewingSteps||cur.materials||cur.tags)
+      return cur;
+    var next=null;
+    ["content","result","data","text","output","response","reply",
+     "message","answer"].forEach(function(k){
+      if(next==null&&cur[k]!=null) next=cur[k];
+    });
+    if(next!=null){ cur=next; continue; }
+    if(Array.isArray(cur.candidates)&&cur.candidates[0]&&
+       cur.candidates[0].content&&
+       Array.isArray(cur.candidates[0].content.parts)){
+      cur=cur.candidates[0].content.parts
+        .map(function(part){return part.text||"";}).join("");
+      continue;
+    }
+    if(Array.isArray(cur.choices)&&cur.choices[0]&&cur.choices[0].message){
+      cur=cur.choices[0].message.content;
+      continue;
+    }
+    if(cur.error)
+      throw new Error("the pattern service said: "+
+        String((cur.error&&cur.error.message)||cur.error).slice(0,120));
+    break;
+  }
+  throw new Error("the reply had no pattern fields");
+}
+function serverReason(err){
+  var msg=String((err&&err.message)||err||"unknown problem")
+    .replace(/https?:\/\/\S+/g,"").replace(/\s+/g," ").trim();
+  if(/abort/i.test(msg)) msg="the pattern service took too long";
+  return (msg||"unknown problem").slice(0,140);
+}
+function callServerOnce(brief){
   var headers={"Content-Type":"application/json"};
   var ctrl=(typeof AbortController!=="undefined")?new AbortController():null;
   var timer=setTimeout(function(){ if(ctrl) ctrl.abort(); },45000);
   var opts={method:"POST",headers:headers,
-    body:JSON.stringify({mission:brief.mission,brief:brief,prompt:serverPrompt(brief)})};
+    body:JSON.stringify({mission:brief.mission,brief:serverBrief(brief),
+      prompt:serverPrompt(brief)})};
   if(ctrl) opts.signal=ctrl.signal;
   return fetch(SERVER.endpoint,opts).then(function(r){
     clearTimeout(timer);
-    if(!r.ok) throw new Error("server "+r.status);
-    return r.json();
+    if(!r.ok) throw new Error("the pattern service answered "+r.status);
+    return r.json().catch(function(){
+      throw new Error("the reply was not readable pattern data");
+    });
   }).then(function(data){
-    var raw=(data&&(data.content||data.result||data.data))||data;
-    if(typeof raw==="string"){
-      var t=raw.replace(/```json|```/g,"").trim();
-      var a=t.indexOf("{"), b=t.lastIndexOf("}");
-      raw=(a>-1&&b>a)?JSON.parse(t.slice(a,b+1)):null;
-    }
-    if(!raw||typeof raw!=="object") throw new Error("unusable reply");
-    return raw;
+    return unwrapServerReply(data);
+  }).catch(function(err){
+    clearTimeout(timer);
+    throw err;
+  });
+}
+/* one retry on any server or parse failure, then the caller
+   falls back - with the reason shown in the thought log */
+function callServer(brief,onRetry){
+  if(!SERVER.endpoint) return Promise.resolve(null);
+  return callServerOnce(brief).catch(function(err){
+    if(onRetry) onRetry(err);
+    return callServerOnce(brief);
   });
 }
 
@@ -7439,7 +8046,9 @@ function runAgent(){
   brief.skill=state.skill;
   var content=null, layout=null, parts={}, guideImgs=[];
 
-  thought("Your idea: <b>"+esc(brief.productName)+"</b> ("+esc(brief.garmentLabel)+", sizes "+
+  var midRun=missionIdentity(brief);
+  thought("Your idea: <b>"+esc(midRun?midRun.name:brief.productName)+"</b> ("+
+    esc(midRun?midRun.label:brief.garmentLabel)+", sizes "+
     esc(brief.sizesLabel)+", "+esc(brief.skill.toLowerCase())+", "+esc(brief.fabric)+").");
   if(selectedImages().length)
     thought("Using <b>"+selectedImages().length+" of your photos</b> — cover first: "+esc(selectedImages()[0].name)+".");
@@ -7448,17 +8057,28 @@ function runAgent(){
     setSkill(0,"working");
     thought("Guide Maker is writing your <b>10-page guide</b>…");
     if(SERVER.endpoint){
-      return callServer(brief).then(function(raw){
+      return callServer(brief,function(err){
+        thought("Amora's first thread tangled ("+esc(serverReason(err))+
+          ") — trying once more…");
+      }).then(function(raw){
         content=applyTone(validateContent(raw,brief));
-        if(content.correctedIdentity)
-          thought("Amora read your order as <b>"+esc(content.productName)+
-            "</b> — weaving that exact make.");
-      }).catch(function(){
-        content=applyTone(templateContent(brief));
-        thought("Amora wove everything herself instead — no problem at all.");
+        if(midRun&&new RegExp("\\b"+garmentKw(brief).split(" ").pop()+"\\b","i")
+             .test(content.productName))
+          throw new Error("the reply named the wrong product");
+        thought(content.correctedIdentity
+          ? "Amora read your order as <b>"+esc(content.productName)+
+            "</b> — weaving that exact make."
+          : "Guide Maker wove <b>"+esc(content.productName)+
+            "</b> from your order.");
+      }).catch(function(err){
+        content=applyTone(validateContent(null,brief));
+        thought("Amora wove everything herself instead — the pattern "+
+          "service could not be used ("+esc(serverReason(err))+
+          "), so she made the <b>"+esc(content.productName)+
+          "</b> on-device. No problem at all.");
       });
     }
-    content=applyTone(templateContent(brief));
+    content=applyTone(validateContent(null,brief));
     return wait(900);
   }).then(function(){
     return guideImages();
@@ -7505,15 +8125,16 @@ function runAgent(){
     thought("Listing Writer is wording your <b>title, description and 14 tags</b>…");
     return wait(850);
   }).then(function(){
-    var instantAt=content.tags.indexOf("instant download");
-    var coloursOk=!brief.colours || !brief.colours.length || brief.colours.every(function(c){
-      return content.etsyDescription.toLowerCase().indexOf(c)>-1 &&
-             content.materials.join(" ").toLowerCase().indexOf(c)>-1; });
     var detCheck=detailsOf(brief);
-    var allText=content.productName+" "+content.etsyTitle+" "+
-      content.etsyDescription+" "+content.materials.join(" ")+" "+
-      content.sewingSteps.map(function(x){return x.title+" "+x.body;}).join(" ");
     function packSound(){
+      var instantAt=content.tags.indexOf("instant download");
+      var coloursOk=!brief.colours || !brief.colours.length ||
+        brief.colours.every(function(c){
+          return content.etsyDescription.toLowerCase().indexOf(c)>-1 &&
+                 content.materials.join(" ").toLowerCase().indexOf(c)>-1; });
+      var allText=content.productName+" "+content.etsyTitle+" "+
+        content.etsyDescription+" "+content.materials.join(" ")+" "+
+        content.sewingSteps.map(function(x){return x.title+" "+x.body;}).join(" ");
       return state.pack.length===4 &&
       state.pack.every(function(x){return x.bytes&&x.bytes.length>1000&&x.pages>0;}) &&
       parts.guide.pages===10 &&
@@ -7533,16 +8154,18 @@ function runAgent(){
       (detCheck.pockets || !layout.pieces.some(function(pc){return /pocket/i.test(pc.name);})) &&
       (!detCheck.sleeveless || !layout.pieces.some(function(pc){
         return /^(puff |bishop |bell |wide |long |cap )?sleeve/i.test(pc.name);})) &&
+      (!midRun || !layout.pieces.some(function(pc){
+        return /sleeve|back panel|front panel/i.test(pc.name);})) &&
       (/beginner/i.test(brief.skill) ||
         !content.tags.some(function(t){return /\bbeginner\b|\beasy\b/.test(t);})) &&
       ((brief.styles||[]).indexOf("summer")>-1 ||
         !content.tags.some(function(t){return /\bsummer\b/.test(t);})) &&
       coloursOk &&
       extrasOf(brief).every(function(extra){
-        return extraRe(extra).test(content.materials.join(" ")) &&
-          extraRe(extra).test(content.sewingSteps.map(function(x){
-            return x.title+" "+x.body;}).join(" ")) &&
-          extraRe(extra).test(content.etsyDescription); }) &&
+        return extraCovered(extra,content.materials.join(" "),brief) &&
+          extraCovered(extra,content.sewingSteps.map(function(x){
+            return x.title+" "+x.body;}).join(" "),brief) &&
+          extraCovered(extra,content.etsyDescription,brief); }) &&
       (audienceOf(brief)==="women" || !/for Women/.test(content.etsyTitle)) &&
       (audienceOf(brief)!=="men" ||
         !content.tags.some(function(t){return /\bwomen\b/.test(t);})) &&
@@ -7552,16 +8175,14 @@ function runAgent(){
           content.sewingSteps.map(function(x){return x.title+" "+x.body;}).join(" ")));
     }
     var ok=packSound();
-    if(!ok&&content.correctedIdentity){
-      /* a corrected identity is never re-woven as the template
-         guess - a wrong product must not be delivered instead */
-      throw new Error("Amora's final check found a problem with the pack.");
-    }
     if(!ok){
       /* never lose a pack to its own materials: re-weave with the
-         on-device engine, which honours the order exactly, and
-         rebuild every PDF from the repaired content */
-      content=applyTone(templateContent(brief));
+         on-device engine, which honours the order exactly - a
+         corrected identity re-weaves as itself, never as the
+         template guess - and rebuild every PDF */
+      thought("Amora's final check found a loose thread — re-weaving "+
+        "the <b>"+esc(content.productName)+"</b> herself.");
+      content=applyTone(validateContent(null,brief));
       layout=patternLayout(brief,content);
       applyA0Count(brief,content,layout);
       parts.guide=buildGuidePdf(brief,content,layout,guideImgs);
@@ -7581,7 +8202,6 @@ function runAgent(){
         {id:"a0",title:"Big Sheet (A0)",file:base2+"-a0-pattern.pdf",
          bytes:parts.a0.bytes,pages:parts.a0.pages,meta:"For the copy shop · "+parts.a0.pages+" large sheet"+(parts.a0.pages>1?"s":"")}
       ];
-      instantAt=content.tags.indexOf("instant download");
       ok=packSound();
     }
     if(!ok) throw new Error("Amora's final check found a problem with the pack.");
