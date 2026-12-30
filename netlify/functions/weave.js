@@ -22,7 +22,7 @@ exports.handler = async (event) => {
       })
     });
     const data = await r.json();
-    if (!r.ok) return { statusCode: 502, body: JSON.stringify({ error: 'AI service error' }) };
+    if (!r.ok) return { statusCode: 502, body: JSON.stringify({ error: 'AI service error', status: r.status, detail: String(data?.error?.message || '').slice(0,200) }) };
     const text = data?.candidates?.[0]?.content?.parts?.map(p => p.text || '').join('') || '';
     if (!text) return { statusCode: 502, body: JSON.stringify({ error: 'Empty AI reply' }) };
     return { statusCode: 200, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ content: text }) };
